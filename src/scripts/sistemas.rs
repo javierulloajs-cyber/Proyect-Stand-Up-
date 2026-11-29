@@ -90,7 +90,7 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
 fn sis_actualizar_jugador(
     delta: f32,
     position: &mut Position, 
-    hitbox: &Hitbox, 
+    hitbox: &mut Hitbox, 
     velocity: &mut Velocity,
     animated_sprite: &mut AnimatedSprite,
     sprite_data: &mut SpriteData,
@@ -139,7 +139,7 @@ fn sis_actualizar_jugador(
         *jugador_estado = JugadorEstado::Attack;
     }
 
-    // Control de animaciones
+    // Control de animaciones y hitbox
     match *jugador_estado {
         JugadorEstado::Idle => {
             animated_sprite.set_animation(0);

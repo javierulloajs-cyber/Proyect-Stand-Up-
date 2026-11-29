@@ -22,6 +22,7 @@ impl Default for SpriteData {
 
 // Tags Importantes
 pub struct Jugador;
+pub struct Escudo;
 pub struct Demonio;
 
 

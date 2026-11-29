@@ -42,7 +42,7 @@ async fn main() {
 
     world.spawn((
         Position(vec2(0.0, 50.0)),
-        Hitbox(vec2(70.0, 140.0)),
+        Hitbox(vec2(70.0, 130.0)),
         Velocity(Vec2::ZERO),
         OnFloor(false),
         InvertirColor(false),
@@ -54,13 +54,25 @@ async fn main() {
     ));
 
     world.spawn((
+        Position(vec2(0.0, 50.0)),
+        Hitbox(vec2(70.0, 130.0)),
+        Velocity(Vec2::ZERO),
+        OnFloor(false),
+        recursos.player_sheet.clone(),
+        recursos.player_animatedsprite.clone(),
+        SpriteData::default(),
+        Volar,
+        Escudo
+    ));
+
+    world.spawn((
         Position(vec2(100.0, -200.0)),
         Hitbox(vec2(70.0, 140.0)),
         Velocity(Vec2::ZERO),
         OnFloor(false),
         InvertirColor(false),
-        DisparoCadencia(0.5),
-        DisparoTimeDelay(0.5),
+        DisparoCadencia(2.0),
+        DisparoTimeDelay(2.0),
         recursos.player_sheet.clone(),
         recursos.player_animatedsprite.clone(),
         SpriteData { is_flip: true },
