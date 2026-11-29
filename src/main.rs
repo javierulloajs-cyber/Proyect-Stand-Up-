@@ -9,8 +9,8 @@ mod sistemas;
 #[path = "scripts/recursos.rs"]
 mod recursos;
 
-const VIRTUAL_WIDTH: i32 = 1180;
-const VIRTUAL_HEIGHT: i32 = 620;
+const VIRTUAL_WIDTH: i32 = 1280;
+const VIRTUAL_HEIGHT: i32 = 720;
 
 fn config() -> Conf {
     Conf {
@@ -30,7 +30,7 @@ async fn main() {
     let render_tar = render_target(VIRTUAL_WIDTH as u32, VIRTUAL_HEIGHT as u32);
     render_tar.texture.set_filter(FilterMode::Nearest);
     
-    let camara2d = Camera2D {
+    let mut camara2d = Camera2D {
         render_target: Some(render_tar.clone()),
         zoom: vec2(2.0 / VIRTUAL_WIDTH as f32, 2.0 / VIRTUAL_HEIGHT as f32),
         target: vec2(0.0, 0.0),
@@ -41,22 +41,45 @@ async fn main() {
     let recursos = recursos::Recursos::new().await;
 
     world.spawn((
-        Position(vec2(100.0, 100.0)),
-        Hitbox(vec2(50.0, 50.0)),
-        recursos.player_sheet,
-        recursos.player_animatedsprite,
+        Position(vec2(0.0, 50.0)),
+        Hitbox(vec2(70.0, 140.0)),
+        Velocity(Vec2::ZERO),
+        OnFloor(false),
+        InvertirColor(false),
+        recursos.player_sheet.clone(),
+        recursos.player_animatedsprite.clone(),
+        SpriteData::default(),
+        JugadorEstado::Idle,
         Jugador
+    ));
+
+    world.spawn((
+        Position(vec2(100.0, -200.0)),
+        Hitbox(vec2(70.0, 140.0)),
+        Velocity(Vec2::ZERO),
+        OnFloor(false),
+        InvertirColor(false),
+        DisparoCadencia(0.5),
+        DisparoTimeDelay(0.5),
+        recursos.player_sheet.clone(),
+        recursos.player_animatedsprite.clone(),
+        SpriteData { is_flip: true },
+        Volar,
+        Demonio
     ));
 
     loop {
         // Actualizar
-        sistemas::sis_actualizar(&mut world);
+        sistemas::sis_actualizar(&mut world, &recursos, &mut camara2d);
 
         set_camera(&camara2d);
         clear_background(LIGHTGRAY);
         // Dibujar
 
-        sistemas::sis_render(&world);
+        sistemas::sis_render(&world, &recursos);
+
+        draw_rectangle(-50.0, -50.0, 100.0, 100.0, LIME);
+        draw_text("Hola mundo", -25.0, -25.0, 16.0, BLACK);
 
         set_default_camera();
 

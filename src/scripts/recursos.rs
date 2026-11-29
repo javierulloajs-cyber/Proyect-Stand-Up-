@@ -6,13 +6,15 @@ use crate::*;
 
 pub struct Recursos {
     pub player_sheet: Texture2D,
-    pub player_animatedsprite: animation::AnimatedSprite
+    pub player_animatedsprite: animation::AnimatedSprite,
+
+    pub fuente_texto: Font
 }
 
 impl Recursos {
     pub async fn new() -> Self {
         let mut rutas_sprites = Vec::new();
-        rutas_sprites.push("assets/sprites/Player_Sheet.png");
+        rutas_sprites.push("assets/sprites/Player_Sheet_White.png");
 
         let sprites_cargados = Self::cargar_texturas(rutas_sprites).await;
 
@@ -26,10 +28,35 @@ impl Recursos {
                         row: 0,
                         frames: 6,
                         fps: 12
+                    },
+                    Animation {
+                        name: "run".to_string(),
+                        row: 1,
+                        frames: 4,
+                        fps: 12
+                    },
+                    Animation {
+                        name: "idle_jump".to_string(),
+                        row: 2,
+                        frames: 2,
+                        fps: 3
+                    },
+                    Animation {
+                        name: "run_jump".to_string(),
+                        row: 3,
+                        frames: 2,
+                        fps: 3
+                    },
+                    Animation {
+                        name: "attack".to_string(),
+                        row: 4,
+                        frames: 3,
+                        fps: 6
                     }
                 ],
                 true // Loop
-            )
+            ),
+            fuente_texto: load_ttf_font("assets/fuentes/Matcha Style.ttf").await.unwrap()
         }
     }
     pub async fn cargar_texturas(rutas: Vec<&str>) -> Vec<Texture2D> {
@@ -63,5 +90,4 @@ impl Recursos {
             })
             .collect()
     }
-    
 }
