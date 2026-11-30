@@ -5,8 +5,12 @@ use macroquad::experimental::animation::{self, AnimatedSprite, Animation};
 use crate::*;
 
 pub struct Recursos {
-    pub player_sheet: Texture2D,
+    pub player_sheet_white: Texture2D,
+    pub player_sheet_black: Texture2D,
     pub player_animatedsprite: animation::AnimatedSprite,
+
+    pub shield_sprite: Texture2D,
+    pub sword_sprite: Texture2D,
 
     pub fuente_texto: Font
 }
@@ -14,12 +18,16 @@ pub struct Recursos {
 impl Recursos {
     pub async fn new() -> Self {
         let mut rutas_sprites = Vec::new();
-        rutas_sprites.push("assets/sprites/Player_Sheet_White.png");
+        rutas_sprites.push("assets/sprites/Player_Sheet_White.png"); // 0
+        rutas_sprites.push("assets/sprites/Player_Sheet_Black.png"); // 1
+        rutas_sprites.push("assets/sprites/shield_black.png"); // 2
+        rutas_sprites.push("assets/sprites/sword_white.png"); // 3
 
         let sprites_cargados = Self::cargar_texturas(rutas_sprites).await;
 
         Self {
-            player_sheet: sprites_cargados[0].clone(),
+            player_sheet_white: sprites_cargados[0].clone(),
+            player_sheet_black: sprites_cargados[1].clone(),
             player_animatedsprite: AnimatedSprite::new(
                 32, 32,
                 &[
@@ -56,6 +64,10 @@ impl Recursos {
                 ],
                 true // Loop
             ),
+
+            shield_sprite: sprites_cargados[2].clone(),
+            sword_sprite: sprites_cargados[3].clone(),
+
             fuente_texto: load_ttf_font("assets/fuentes/Matcha Style.ttf").await.unwrap()
         }
     }

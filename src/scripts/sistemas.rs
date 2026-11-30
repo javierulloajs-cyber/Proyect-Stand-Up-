@@ -6,7 +6,7 @@ const GRAVEDAD: f32 = 800.0;
 const SUELO: f32 = 250.0;
 
 pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d: &mut Camera2D) {
-    let delta = get_frame_time();
+    let delta = get_frame_time().min(0.05);
 
     let jugador_center = world
         .query::<(&Jugador, &Position, &Hitbox)>()
@@ -18,6 +18,32 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
             )
         })
         .next().unwrap_or_else(|| { panic!("No hay ningun Jugador") });
+
+
+    let speed = 900.0;
+    let max_distance = 300.0;
+
+    let mut mouse_pos: Vec2 = camara2d.screen_to_world(mouse_position().into());
+    mouse_pos.y = -mouse_pos.y;
+
+    for (escudo_option, position, hitbox) in world.query_mut::<(Option<&mut Escudo>, &mut Position, &Hitbox)>() {
+        if let Some(_) = escudo_option {
+            let escudo_center = position.0 + (hitbox.0 * 0.5);
+
+            let to_mouse_vec = mouse_pos - escudo_center;
+            let dist_to_mouse = to_mouse_vec.length();
+            let step = (speed * delta).min(dist_to_mouse);
+
+            let mut new_center = escudo_center + to_mouse_vec.normalize_or_zero() * step;
+
+            let offset_from_player = new_center - jugador_center;
+            if offset_from_player.length() > max_distance {
+                new_center = jugador_center + offset_from_player.normalize_or_zero() * max_distance;
+            }
+
+            position.0 = new_center - (hitbox.0 * 0.5);
+        }
+    }
 
     for (
         position, velocity,
@@ -259,40 +285,64 @@ fn sis_actualizar_camara(
 
 pub fn sis_render(world: &World, recursos: &recursos::Recursos) {
     for (position, hitbox,
-        texture, animated_sprite,
+        texture, animated_sprite_option,
         sprite_data, invertir_color
     ) in &mut world.query::<(
             &Position,
             Without<&Hitbox, &Proyectil>, 
-            &Texture2D, &AnimatedSprite, 
+            &Texture2D, Option<&AnimatedSprite>, 
             &SpriteData, Option<&InvertirColor>,
         )>() {
-        let rect = animated_sprite.frame().dest_size;
-        let tam_dibujo = vec2(rect.x * 5.0, rect.y * 5.0);
-
-        let centro_hitbox = vec2(
-            position.0.x + hitbox.0.x * 0.5,
-            position.0.y + hitbox.0.y * 0.5,
-        );
-
-        let draw_x = centro_hitbox.x - tam_dibujo.x * 0.5;
-        let draw_y = centro_hitbox.y - tam_dibujo.y * 0.5;
-
         draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, GREEN);
 
-        let rect = animated_sprite.frame().dest_size;
-        draw_texture_ex(
-            &texture,
-            draw_x, 
-            draw_y - 10.0, 
-            WHITE,
-            DrawTextureParams {
-                source: Some(animated_sprite.frame().source_rect),
-                dest_size: Some(vec2(rect.x * 5.0, rect.y * 5.0)),
-                flip_x: sprite_data.is_flip,
-                ..Default::default() 
-            }
-        );
+        if let Some(animated_sprite) = animated_sprite_option {
+            let rect = animated_sprite.frame().dest_size;
+            let tam_dibujo = vec2(rect.x * 5.0, rect.y * 5.0);
+
+            let centro_hitbox = vec2(
+                position.0.x + hitbox.0.x * 0.5,
+                position.0.y + hitbox.0.y * 0.5,
+            );
+
+            let draw_x = centro_hitbox.x - tam_dibujo.x * 0.5;
+            let draw_y = centro_hitbox.y - tam_dibujo.y * 0.5;
+
+            draw_texture_ex(
+                &texture,
+                draw_x, 
+                draw_y - 10.0, 
+                WHITE,
+                DrawTextureParams {
+                    source: Some(animated_sprite.frame().source_rect),
+                    dest_size: Some(vec2(rect.x * 5.0, rect.y * 5.0)),
+                    flip_x: sprite_data.is_flip,
+                    ..Default::default() 
+                }
+            );
+        } else {
+            let rect = texture.size();
+            let tam_dibujo = vec2(rect.x * 5.0, rect.y * 5.0);
+
+            let centro_hitbox = vec2(
+                position.0.x + hitbox.0.x * 0.5,
+                position.0.y + hitbox.0.y * 0.5,
+            );
+
+            let draw_x = centro_hitbox.x - tam_dibujo.x * 0.5;
+            let draw_y = centro_hitbox.y - tam_dibujo.y * 0.5;
+
+            draw_texture_ex(
+                &texture,
+                draw_x, 
+                draw_y - 10.0, 
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(rect.x * 5.0, rect.y * 5.0)),
+                    flip_x: sprite_data.is_flip,
+                    ..Default::default() 
+                }
+            );
+        }
 
         let t = format!("Pos xy: {:.2} {:.2}", position.0.x, position.0.y); 
         draw_text(t, position.0.x, position.0.y, 16.0, BLACK);

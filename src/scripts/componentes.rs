@@ -10,6 +10,7 @@ pub struct Proyectil;
 pub struct ProyectilTexto(pub String);
 pub struct DisparoCadencia(pub f32);
 pub struct DisparoTimeDelay(pub f32);
+pub struct GoToPlayer;
 // Componentes complejos con implementación
 pub struct SpriteData {
     pub is_flip: bool

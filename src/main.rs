@@ -46,7 +46,7 @@ async fn main() {
         Velocity(Vec2::ZERO),
         OnFloor(false),
         InvertirColor(false),
-        recursos.player_sheet.clone(),
+        recursos.player_sheet_black.clone(),
         recursos.player_animatedsprite.clone(),
         SpriteData::default(),
         JugadorEstado::Idle,
@@ -54,14 +54,13 @@ async fn main() {
     ));
 
     world.spawn((
-        Position(vec2(0.0, 50.0)),
-        Hitbox(vec2(70.0, 130.0)),
-        Velocity(Vec2::ZERO),
+        Position(vec2(0.0, 80.0)),
+        Hitbox(vec2(70.0, 80.0)),
         OnFloor(false),
-        recursos.player_sheet.clone(),
-        recursos.player_animatedsprite.clone(),
+        recursos.shield_sprite.clone(),
         SpriteData::default(),
         Volar,
+        GoToPlayer,
         Escudo
     ));
 
@@ -73,7 +72,7 @@ async fn main() {
         InvertirColor(false),
         DisparoCadencia(2.0),
         DisparoTimeDelay(2.0),
-        recursos.player_sheet.clone(),
+        recursos.player_sheet_black.clone(),
         recursos.player_animatedsprite.clone(),
         SpriteData { is_flip: true },
         Volar,
