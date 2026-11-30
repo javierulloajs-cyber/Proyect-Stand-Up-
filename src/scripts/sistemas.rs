@@ -5,8 +5,9 @@ use crate::*;
 const GRAVEDAD: f32 = 800.0;
 const SUELO: f32 = 250.0;
 
-pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d: &mut Camera2D) {
+pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d: &mut Camera2D, scene: &mut Scene) {
     let delta = get_frame_time().min(0.05);
+    let mut entidades_borrables: Vec<Entity> = Vec::new(); // Entidades que seran borradas al final de la función
 
     let jugador_center = world
         .query::<(&Jugador, &Position, &Hitbox)>()
@@ -21,7 +22,7 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
 
 
     let speed = 900.0;
-    let max_distance = 300.0;
+    let max_distance = 150.0;
 
     let mut mouse_pos: Vec2 = camara2d.screen_to_world(mouse_position().into());
     mouse_pos.y = -mouse_pos.y;
@@ -47,11 +48,13 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
 
     for (
         position, velocity,
+        max_speed_option,
         hitbox,
         animated_sprite,sprite_data,
         on_floor, capacidad_volar,
         jugador_estado_option, demonio_option) in &mut world.query::<(
-            &mut Position, &mut Velocity, 
+            &mut Position, &mut Velocity,
+            Option<&MaxSpeed>,
             &mut Hitbox,
             &mut AnimatedSprite, &mut SpriteData,
             &mut OnFloor, Option<&Volar>,
@@ -61,22 +64,6 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
 
         animated_sprite.update();
 
-        if let Some(jugador_estado) = jugador_estado_option {
-            sis_actualizar_jugador(delta, position, hitbox, velocity, animated_sprite, sprite_data, jugador_estado, on_floor);
-            sis_actualizar_camara(camara2d, delta, position);
-        }
-        if let Some(_) = demonio_option  {
-            sis_actualizar_demonios(&jugador_center, delta, position, hitbox, velocity, animated_sprite, sprite_data, on_floor);
-        }
-
-        position.0.x += velocity.0.x * delta;
-
-        if capacidad_volar.is_none() {
-            velocity.0.y += GRAVEDAD * delta;
-        }
-
-        position.0.y += velocity.0.y * delta;
-
         if position.0.y + hitbox.0.y >= SUELO {
             position.0.y = SUELO - hitbox.0.y;
             velocity.0.y = 0.0;
@@ -84,16 +71,36 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
         } else {
             on_floor.0 = false;
         }
+
+        if let Some(jugador_estado) = jugador_estado_option {
+            sis_actualizar_jugador(delta, position, hitbox, velocity, animated_sprite, sprite_data, jugador_estado, on_floor);
+            sis_actualizar_camara(camara2d, delta, position);
+        }
+        if let Some(_) = demonio_option && let Some(max_speed) = max_speed_option  {
+            sis_actualizar_demonios(&jugador_center, delta, position, hitbox, velocity, max_speed, animated_sprite, sprite_data, on_floor);
+        }
+
+        if capacidad_volar.is_none() {
+            velocity.0.y += GRAVEDAD * delta;
+        }
+    }
+
+    for (position, velocity) in world.query_mut::<(&mut Position, &mut Velocity)>() {
+        position.0.x += velocity.0.x * delta;
+        position.0.y += velocity.0.y * delta;
     }
 
     // Enemigos
     let mut proyectiles_inicial_position = Vec::new();
-    for (_, position, cadencia, delay_time) in world.query_mut::<(&Demonio, &Position, &DisparoCadencia, &mut DisparoTimeDelay)>() {
+    for (entidad, _, position, cadencia, delay_time) in world.query_mut::<(Entity, &Demonio, &Position, &DisparoCadencia, &mut DisparoTimeDelay)>() {
         delay_time.0 -= delta;
 
         if delay_time.0 <= 0.0 {
             proyectiles_inicial_position.push(position.0);
             delay_time.0 = cadencia.0;
+        }
+        if position.0.x - jugador_center.x < -800.0 {
+            entidades_borrables.push(entidad);
         }
     }
 
@@ -102,14 +109,80 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
     }
 
     // Proyectiles
-    for (_, position, hitbox, velocity) in world.query_mut::<(&Proyectil, &mut Position, &mut Hitbox, &mut Velocity)>() {
-        position.0.x += velocity.0.x * delta;
-        position.0.y += velocity.0.y * delta;
-    }
     
-    if is_mouse_button_pressed(MouseButton::Left) {
-    let mouse_mundo = camara2d.screen_to_world(mouse_position().into());
-    crear_proyectil_insulto(world, recursos, jugador_center, mouse_mundo);
+    println!("proyectiles: {}", world.query::<&Proyectil>().iter().count());
+    println!("enemigos: {}", world.query::<&Demonio>().iter().count());
+    
+    sis_colisiones(world, &mut entidades_borrables);
+
+    for (entidad, position, life_option, lifetime_option) in world.query_mut::<(Entity, &Position, Option<&mut Life>, Option<&mut LifeTime>)>() {
+        let esta_lejos = position.0.x < jugador_center.x - 800.0 || position.0.y > 500.0;
+
+        if let Some(life) = life_option {
+            if life.0 <= 0.0 || esta_lejos {
+                entidades_borrables.push(entidad);
+            }
+        }
+        if let Some(lifetime) = lifetime_option {
+            lifetime.0 -= delta;
+
+            if lifetime.0 <= 0.0 || esta_lejos {
+                entidades_borrables.push(entidad);
+            }
+        }
+    }
+
+    if world.query::<(&Jugador, &Life)>().iter().map(|(_, life)| { life.0}).next().expect("Ya no hay jugador") <= 0.0 {
+        *scene = Scene::GameOver(false);
+        return;
+    }
+
+    borrar_entidades(world, entidades_borrables);
+}
+
+
+pub fn sis_colisiones(world: &mut World, entidades_borrables: &mut Vec<Entity>) {
+    let mut quitar_vida_entidad = Vec::new();
+
+    for (proyectil_entidad, _, position1, hitbox1) in &mut world.query::<(Entity, &Proyectil, &Position, &Hitbox)>() {
+        for (entidad, jd, pos2, hitbox2, _) in &mut world.query::<(Entity, Or<&Jugador, &Demonio>, &Position, &Hitbox, &Life)>() {
+            if entidades_colisionando(position1.0, hitbox1.0, pos2.0, hitbox2.0) {
+                if jd.left().is_some() {
+                    quitar_vida_entidad.push(entidad);
+                }
+            }
+        }
+
+        for (_, position2, hitbox2) in &mut world.query::<(&Escudo, &Position, &Hitbox)>() {
+            if entidades_colisionando(position1.0, hitbox1.0, position2.0, hitbox2.0) {
+                entidades_borrables.push(proyectil_entidad);
+                break;
+            }
+        }
+    }
+
+    for entidad_guardada in quitar_vida_entidad.into_iter() {
+        for (entidad_actual, life, jd) in world.query_mut::<(Entity, &mut Life, Or<&Jugador, &Demonio>)>() {
+            if entidad_guardada != entidad_actual { continue; }
+
+            if jd.left().is_some() {
+                life.0 -= 25.0;
+            }
+            if jd.right().is_some() {
+                life.0 -= 30.0;
+            }
+        }
+    }
+}
+
+fn entidades_colisionando(p1: Vec2, h1: Vec2, p2: Vec2, h2: Vec2) -> bool {
+    p1.x + h1.x > p2.x && p1.x < p2.x + h2.x &&
+    p1.y + h1.y > p2.y && p1.y < p2.y + h2.y
+}
+
+fn borrar_entidades(world: &mut World, entidades_borrables: Vec<Entity>) {
+    for entidad in entidades_borrables.into_iter() {
+        world.despawn(entidad).ok();
     }
 }
 
@@ -220,6 +293,7 @@ fn sis_actualizar_demonios(
     position: &mut Position, 
     hitbox: &Hitbox, 
     velocity: &mut Velocity,
+    max_speed: &MaxSpeed,
     animated_sprite: &mut AnimatedSprite,
     sprite_data: &mut SpriteData,
     on_floor: &mut OnFloor
@@ -241,7 +315,7 @@ fn sis_actualizar_demonios(
 
     let dist_minima = 250.0; // Si está más cerca que esto, retrocede suave
     let dist_maxima = 400.0; // Si está más lejos que esto, se acerca
-    let velocidad_max = 150.0;
+    let velocidad_max = max_speed.0;
 
     // Elegir la velocidad deseada según la distancia
     let vel_deseada = if distancia > dist_maxima {
@@ -348,8 +422,12 @@ pub fn sis_render(world: &World, recursos: &recursos::Recursos) {
         draw_text(t, position.0.x, position.0.y, 16.0, BLACK);
     }
 
-    for (_, position, hitbox, texto) in &mut world.query::<(&Proyectil, &Position, &Hitbox, &ProyectilTexto)>() {
+    // Formas simples
+    for (_, pos, hit) in &mut world.query::<(&FormaSimple, &Position, &Hitbox)>() {
+        draw_rectangle(pos.0.x, pos.0.y, hit.0.x, hit.0.y, GREEN);
+    }
 
+    for (_, position, hitbox, texto) in &mut world.query::<(&Proyectil, &Position, &Hitbox, &ProyectilTexto)>() {
         draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, BLACK);
         draw_text_ex(&texto.0, position.0.x, position.0.y + 16.0, TextParams { font: Some(&recursos.fuente_texto), font_size: 16, color: WHITE, ..Default::default() });
     }
@@ -359,17 +437,17 @@ pub fn sis_render(world: &World, recursos: &recursos::Recursos) {
 // Auxiliares
 fn crear_proyectil_insulto(world: &mut World, recursos: &recursos::Recursos, origen: Vec2, direccion: Vec2) {
     let dir = (direccion - origen).normalize_or_zero();
-    let velocidad = 200.0;
-    println!("dir: {}", dir);
+    let velocidad = gen_range(350.0, 500.0);
 
-    let insultos = ["no puedes", "no seras alguien grande", "No llegaras lejos", "Sigue soñando"].into_iter().collect::<Vec<&str>>();
+    let insultos = ["no puedes", "no seras alguien grande", "No llegaras lejos"].into_iter().collect::<Vec<&str>>();
 
     let insulto = insultos.get(gen_range(0, insultos.len())).unwrap().to_string();
     world.spawn((
         Position(origen),
         Hitbox(vec2(insulto.chars().count() as f32 * 9.5, 20.0)),
-        Velocity(vec2(dir.x * velocidad, dir.y * velocidad)),
+        Velocity(vec2(dir.x * velocidad, (dir.y * velocidad) + gen_range(-50.0, 50.0))),
         ProyectilTexto(insulto),
+        LifeTime(8.0),
         Proyectil
     ));
 }

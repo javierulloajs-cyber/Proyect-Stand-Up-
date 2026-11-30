@@ -1,4 +1,4 @@
-use macroquad::prelude::*;
+use macroquad::{prelude::*, rand::gen_range};
 use hecs::*;
 
 #[path ="scripts/componentes.rs"]
@@ -8,9 +8,21 @@ use componentes::*;
 mod sistemas;
 #[path = "scripts/recursos.rs"]
 mod recursos;
+#[path = "scripts/gameover_screen.rs"]
+mod gameover_screen;
 
 const VIRTUAL_WIDTH: i32 = 1280;
 const VIRTUAL_HEIGHT: i32 = 720;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Scene {
+    Menu(bool),
+    Act1(bool),
+    Act2(bool),
+    Act3(bool),
+    GameOver(bool),
+    FinalScreen(bool)
+}
 
 fn config() -> Conf {
     Conf {
@@ -39,52 +51,30 @@ async fn main() {
 
     let mut world = World::new();
     let recursos = recursos::Recursos::new().await;
-
-    world.spawn((
-        Position(vec2(0.0, 50.0)),
-        Hitbox(vec2(70.0, 130.0)),
-        Velocity(Vec2::ZERO),
-        OnFloor(false),
-        InvertirColor(false),
-        recursos.player_sheet_black.clone(),
-        recursos.player_animatedsprite.clone(),
-        SpriteData::default(),
-        JugadorEstado::Idle,
-        Jugador
-    ));
-
-    world.spawn((
-        Position(vec2(0.0, 80.0)),
-        Hitbox(vec2(70.0, 80.0)),
-        OnFloor(false),
-        recursos.shield_sprite.clone(),
-        SpriteData::default(),
-        Volar,
-        GoToPlayer,
-        Escudo
-    ));
-
-    world.spawn((
-        Position(vec2(100.0, -200.0)),
-        Hitbox(vec2(70.0, 140.0)),
-        Velocity(Vec2::ZERO),
-        OnFloor(false),
-        InvertirColor(false),
-        DisparoCadencia(2.0),
-        DisparoTimeDelay(2.0),
-        recursos.player_sheet_black.clone(),
-        recursos.player_animatedsprite.clone(),
-        SpriteData { is_flip: true },
-        Volar,
-        Demonio
-    ));
+    let mut scene = Scene::Act1(false);
 
     loop {
         // Actualizar
-        sistemas::sis_actualizar(&mut world, &recursos, &mut camara2d);
+        match scene {
+            Scene::Act1(_) => {
+                if scene == Scene::Act1(false) {
+                    iniciar_acto1(&mut world, &recursos);
+                    scene = Scene::Act1(true);
+                }
+
+                actualizar_acto1(&mut world, &recursos, &mut camara2d, &mut scene);
+            },
+            Scene::GameOver(_) => {
+                if scene == Scene::GameOver(false) {
+                    gameover_screen::gameover_init(&mut world, &recursos, &mut camara2d);
+                    scene = Scene::GameOver(true);
+                }
+            }
+            _=> break
+        }
 
         set_camera(&camara2d);
-        clear_background(LIGHTGRAY);
+        clear_background(WHITE);
         // Dibujar
 
         sistemas::sis_render(&world, &recursos);
@@ -104,5 +94,69 @@ async fn main() {
         draw_texture_ex(&render_tar.texture, x, y, WHITE, DrawTextureParams { dest_size: Some(vec2(dest_x, dest_y)), flip_y: false, ..Default::default() });
 
         next_frame().await;
+    }
+}
+
+
+fn iniciar_acto1(world: &mut World, recursos: &recursos::Recursos) {
+    world.spawn((
+        Position(vec2(0.0, 50.0)),
+        Hitbox(vec2(70.0, 130.0)),
+        Velocity(Vec2::ZERO),
+        OnFloor(false),
+        InvertirColor(false),
+        Life(100.0),
+        recursos.player_sheet_black.clone(),
+        recursos.player_animatedsprite.clone(),
+        SpriteData::default(),
+        JugadorEstado::Idle,
+        Jugador
+    ));
+
+    world.spawn((
+        Position(vec2(0.0, 80.0)),
+        Hitbox(vec2(70.0, 80.0)),
+        OnFloor(false),
+        recursos.shield_sprite.clone(),
+        SpriteData::default(),
+        Volar,
+        Escudo
+    ));
+
+    // Objeto que seguira y hara daño al jugador
+    world.spawn((
+        Position(vec2(-10900.0, 80.0)),
+        Hitbox(vec2(10000.0, 400.0)),
+        Velocity(vec2(200.0, 0.0)),
+        recursos.shield_sprite.clone(),
+        SpriteData::default(),
+        Volar,
+        DamageToJugador(10.0)
+    ));
+}
+
+fn actualizar_acto1(world: &mut World, recursos: &recursos::Recursos, camara2d: &mut Camera2D, scene: &mut Scene) {
+    sistemas::sis_actualizar(world, recursos, camara2d, scene);
+
+    let jugador_pos = world.query::<(&Jugador, &Position)>().into_iter().map(|(_, pos)| { *pos }).next().expect("Sin jugador");
+
+    let insuficientes_demonios  = world.query::<&Demonio>().iter().count() < 10;
+    if insuficientes_demonios {
+        world.spawn((
+            Position(vec2(jugador_pos.0.x + gen_range(900.0, 2500.0), -600.0)),
+            MaxSpeed(gen_range(80.0, 150.0)),
+            Hitbox(vec2(70.0, 140.0)),
+            Velocity(Vec2::ZERO),
+            OnFloor(false),
+            InvertirColor(false),
+            DisparoCadencia(gen_range(3.5, 5.0)),
+            DisparoTimeDelay(gen_range(3.0, 5.0)),
+            Life(100.0),
+            recursos.player_sheet_black.clone(),
+            recursos.player_animatedsprite.clone(),
+            SpriteData::default(),
+            Volar,
+            Demonio
+        ));
     }
 }
