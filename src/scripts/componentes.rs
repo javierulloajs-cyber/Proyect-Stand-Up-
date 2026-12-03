@@ -17,21 +17,35 @@ pub struct LifeTime(pub f32); // Para objetos como proyectiles
 pub struct Life(pub f32); // Para objetos como el jugador o los enemigos
 // Componentes complejos con implementación
 pub struct SpriteData { // información importante para su posterior renderizado
-    pub is_flip: bool
+    pub is_flip: bool,
+    pub is_flip_h: bool,
+    pub offset: Vec2,
+    pub scale: Vec2,
+    pub rotation: f32,
 }
 impl Default for SpriteData {
     fn default() -> Self {
-        Self { is_flip: false }
+        Self {
+            is_flip: false,
+            is_flip_h: false,
+            offset: vec2(0.0, -10.0),
+            scale: vec2(5.0, 5.0),
+            rotation: 0.0
+        }
     }
 }
 
 // Tags auxiliares
-pub struct FormaSimple;
+pub struct FormaSimple(pub Color);
 
 // Tags Importantes
 pub struct Jugador;
 pub struct Escudo;
+pub struct Espada;
+pub struct Boton(pub String);
 pub struct Demonio;
+pub struct MasaOscura;
+pub struct EntidadAnimable(pub String); // El parametro será el "ID"
 
 
 // Para maquinas de estado

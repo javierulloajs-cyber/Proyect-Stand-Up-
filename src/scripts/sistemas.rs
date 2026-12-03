@@ -5,30 +5,34 @@ use crate::*;
 const GRAVEDAD: f32 = 800.0;
 const SUELO: f32 = 250.0;
 
-pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d: &mut Camera2D, scene: &mut Scene) {
+pub fn sis_actualizar(
+    world: &mut World,
+    recursos: &recursos::Recursos,
+    camara2d: &mut Camera2D,
+    scene: &mut Scene,
+    puntuacion_global: &mut i32,
+) {
     let delta = get_frame_time().min(0.05);
     let mut entidades_borrables: Vec<Entity> = Vec::new(); // Entidades que seran borradas al final de la función
 
     let jugador_center = world
         .query::<(&Jugador, &Position, &Hitbox)>()
         .iter()
-        .map(|(_, pos, hitbox)| {
-            vec2(
-                pos.0.x + (hitbox.0.x / 2.0),
-                pos.0.y + (hitbox.0.y / 2.0)
-            )
-        })
-        .next().unwrap_or_else(|| { panic!("No hay ningun Jugador") });
-
-
-    let speed = 900.0;
-    let max_distance = 150.0;
+        .map(|(_, pos, hitbox)| vec2(pos.0.x + (hitbox.0.x / 2.0), pos.0.y + (hitbox.0.y / 2.0)))
+        .next()
+        .unwrap_or_else(|| panic!("No hay ningun Jugador"));
 
     let mut mouse_pos: Vec2 = camara2d.screen_to_world(mouse_position().into());
     mouse_pos.y = -mouse_pos.y;
 
-    for (escudo_option, position, hitbox) in world.query_mut::<(Option<&mut Escudo>, &mut Position, &Hitbox)>() {
+    for (escudo_option, espada_option, position, hitbox, spritedata_option) in
+        world.query_mut::<(Option<&Escudo>, Option<&Espada>, &mut Position, &Hitbox, Option<&mut SpriteData>)>()
+    {
+        // Caso para el ESCUDO
         if let Some(_) = escudo_option {
+            let speed = 900.0;
+            let max_distance = 150.0;
+
             let escudo_center = position.0 + (hitbox.0 * 0.5);
 
             let to_mouse_vec = mouse_pos - escudo_center;
@@ -44,25 +48,62 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
 
             position.0 = new_center - (hitbox.0 * 0.5);
         }
+
+        // Caso para la ESPADA
+        if espada_option.is_some() {
+            let max_distance = 50.0;
+
+            let offset_from_player = mouse_pos - jugador_center;
+            let new_center = if offset_from_player.length() > max_distance {
+                jugador_center + offset_from_player.normalize_or_zero() * max_distance
+            } else {
+                mouse_pos
+            };
+
+            position.0 = new_center - (hitbox.0 * 0.5);
+
+            // Rotación apuntando desde el jugador hacia el mouse
+            let dir = mouse_pos - jugador_center;
+            if let Some(sprite_data) = spritedata_option {
+                if position.0.x + (hitbox.0.x / 2.0) < jugador_center.x {
+                    sprite_data.is_flip = false;
+                    sprite_data.is_flip_h = true;
+                } else {
+                    sprite_data.is_flip = false;
+                    sprite_data.is_flip_h = false;
+                }
+                sprite_data.rotation = dir.y.atan2(dir.x);
+            }
+        }
+    }
+
+    for animated_sprite in world.query_mut::<&mut AnimatedSprite>() {
+        animated_sprite.update();
     }
 
     for (
-        position, velocity,
+        position,
+        velocity,
         max_speed_option,
         hitbox,
-        animated_sprite,sprite_data,
-        on_floor, capacidad_volar,
-        jugador_estado_option, demonio_option) in &mut world.query::<(
-            &mut Position, &mut Velocity,
-            Option<&MaxSpeed>,
-            &mut Hitbox,
-            &mut AnimatedSprite, &mut SpriteData,
-            &mut OnFloor, Option<&Volar>,
-            Option<&mut JugadorEstado>,
-            Option<&mut Demonio>
-        )>() {
-
-        animated_sprite.update();
+        animated_sprite,
+        sprite_data,
+        on_floor,
+        capacidad_volar,
+        jugador_estado_option,
+        demonio_option,
+    ) in &mut world.query::<(
+        &mut Position,
+        &mut Velocity,
+        Option<&MaxSpeed>,
+        &mut Hitbox,
+        &mut AnimatedSprite,
+        &mut SpriteData,
+        &mut OnFloor,
+        Option<&Volar>,
+        Option<&mut JugadorEstado>,
+        Option<&mut Demonio>,
+    )>() {
 
         if position.0.y + hitbox.0.y >= SUELO {
             position.0.y = SUELO - hitbox.0.y;
@@ -73,11 +114,32 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
         }
 
         if let Some(jugador_estado) = jugador_estado_option {
-            sis_actualizar_jugador(delta, position, hitbox, velocity, animated_sprite, sprite_data, jugador_estado, on_floor);
+            sis_actualizar_jugador(
+                delta,
+                position,
+                hitbox,
+                velocity,
+                animated_sprite,
+                sprite_data,
+                jugador_estado,
+                on_floor,
+            );
             sis_actualizar_camara(camara2d, delta, position);
         }
-        if let Some(_) = demonio_option && let Some(max_speed) = max_speed_option  {
-            sis_actualizar_demonios(&jugador_center, delta, position, hitbox, velocity, max_speed, animated_sprite, sprite_data, on_floor);
+        if let Some(_) = demonio_option
+            && let Some(max_speed) = max_speed_option
+        {
+            sis_actualizar_demonios(
+                &jugador_center,
+                delta,
+                position,
+                hitbox,
+                velocity,
+                max_speed,
+                animated_sprite,
+                sprite_data,
+                on_floor,
+            );
         }
 
         if capacidad_volar.is_none() {
@@ -92,7 +154,13 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
 
     // Enemigos
     let mut proyectiles_inicial_position = Vec::new();
-    for (entidad, _, position, cadencia, delay_time) in world.query_mut::<(Entity, &Demonio, &Position, &DisparoCadencia, &mut DisparoTimeDelay)>() {
+    for (entidad, _, position, cadencia, delay_time) in world.query_mut::<(
+        Entity,
+        &Demonio,
+        &Position,
+        &DisparoCadencia,
+        &mut DisparoTimeDelay,
+    )>() {
         delay_time.0 -= delta;
 
         if delay_time.0 <= 0.0 {
@@ -108,14 +176,16 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
         crear_proyectil_insulto(world, recursos, pos, jugador_center);
     }
 
-    // Proyectiles
-    
-    println!("proyectiles: {}", world.query::<&Proyectil>().iter().count());
-    println!("enemigos: {}", world.query::<&Demonio>().iter().count());
-    
-    sis_colisiones(world, &mut entidades_borrables);
+    sis_colisiones(world, delta, &mut entidades_borrables, &scene, puntuacion_global);
 
-    for (entidad, position, life_option, lifetime_option) in world.query_mut::<(Entity, &Position, Option<&mut Life>, Option<&mut LifeTime>)>() {
+    // Limite del puntaje
+    if *puntuacion_global > 100 {
+        *puntuacion_global = 100;
+    }
+
+    for (entidad, position, life_option, lifetime_option) in
+        world.query_mut::<(Entity, &Position, Option<&mut Life>, Option<&mut LifeTime>)>()
+    {
         let esta_lejos = position.0.x < jugador_center.x - 800.0 || position.0.y > 500.0;
 
         if let Some(life) = life_option {
@@ -132,7 +202,14 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
         }
     }
 
-    if world.query::<(&Jugador, &Life)>().iter().map(|(_, life)| { life.0}).next().expect("Ya no hay jugador") <= 0.0 {
+    if world
+        .query::<(&Jugador, &Life)>()
+        .iter()
+        .map(|(_, life)| life.0)
+        .next()
+        .expect("Ya no hay jugador")
+        <= 0.0
+    {
         *scene = Scene::GameOver(false);
         return;
     }
@@ -140,44 +217,93 @@ pub fn sis_actualizar(world: &mut World, recursos: &recursos::Recursos, camara2d
     borrar_entidades(world, entidades_borrables);
 }
 
+pub fn sistema_botones(world: &World, camara2d: &Camera2D, scene: &mut Scene) {
+    for (boton, posicion, hitbox) in &mut world.query::<(&Boton, &Position, &Hitbox)>() {
+        // PLAY GAME
+        let mut mouse_pos: Vec2 = camara2d.screen_to_world(mouse_position().into());
+        mouse_pos.y = -mouse_pos.y;
 
-pub fn sis_colisiones(world: &mut World, entidades_borrables: &mut Vec<Entity>) {
-    let mut quitar_vida_entidad = Vec::new();
+        if !is_mouse_button_pressed(MouseButton::Left) { continue; }
+        if !(mouse_pos.x > posicion.0.x && mouse_pos.x < posicion.0.x + hitbox.0.x && mouse_pos.y > posicion.0.y && mouse_pos.y <  posicion.0.y + hitbox.0.y) { continue; }
 
-    for (proyectil_entidad, _, position1, hitbox1) in &mut world.query::<(Entity, &Proyectil, &Position, &Hitbox)>() {
-        for (entidad, jd, pos2, hitbox2, _) in &mut world.query::<(Entity, Or<&Jugador, &Demonio>, &Position, &Hitbox, &Life)>() {
+        let boton_name = boton.0.to_lowercase();
+        if boton_name == "play" { *scene = Scene::Act1(false) }
+        if boton_name == "menu" { *scene = Scene::Menu(false) }
+        if boton_name == "quit" { std::process::exit(0) }
+        
+    }
+}
+
+pub fn sis_colisiones(
+    world: &mut World,
+    delta: f32,
+    entidades_borrables: &mut Vec<Entity>,
+    scene: &Scene,
+    puntuacion_global: &mut i32,
+) {
+    let mut quitar_vida_entidad: Vec<(Entity, f32)> = Vec::new();
+
+    for (proyectil_entidad, tipo, position1, hitbox1) in
+        &mut world.query::<(Entity, Or<&Proyectil, &DamageToJugador>, &Position, &Hitbox)>().without::<&MasaOscura>()
+    {
+        for (entidad, jd, pos2, hitbox2, _) in
+            &mut world.query::<(Entity, Or<&Jugador, &Demonio>, &Position, &Hitbox, &Life)>()
+        {
             if entidades_colisionando(position1.0, hitbox1.0, pos2.0, hitbox2.0) {
-                if jd.left().is_some() {
-                    quitar_vida_entidad.push(entidad);
+                // Despues veré como arreglo este desastre :V
+                if jd.left().is_some() && tipo.left().is_some() {
+                    if let Some(v) = tipo.right() {
+                        quitar_vida_entidad.push((entidad, v.0));
+                        entidades_borrables.push(proyectil_entidad);
+                        break;
+                    }
                 }
             }
         }
 
-        for (_, position2, hitbox2) in &mut world.query::<(&Escudo, &Position, &Hitbox)>() {
+        for (position2, hitbox2) in &mut world.query::<(&Position, &Hitbox)>().with::<Or<&Escudo, &Espada>>() {
             if entidades_colisionando(position1.0, hitbox1.0, position2.0, hitbox2.0) {
+                // Evita borrrar la masa oscura xd
                 entidades_borrables.push(proyectil_entidad);
-                break;
+                if matches!(scene, Scene::Act1(_)) {
+                    *puntuacion_global += 10;
+                    break;
+                }
+                
             }
         }
     }
 
-    for entidad_guardada in quitar_vida_entidad.into_iter() {
-        for (entidad_actual, life, jd) in world.query_mut::<(Entity, &mut Life, Or<&Jugador, &Demonio>)>() {
-            if entidad_guardada != entidad_actual { continue; }
-
-            if jd.left().is_some() {
-                life.0 -= 25.0;
+    // Perder vida
+    for (entidad_guardada, vida_restar) in quitar_vida_entidad.into_iter() {
+        for (entidad_actual, life, _) in
+            world.query_mut::<(Entity, &mut Life, Or<&Jugador, &Demonio>)>()
+        {
+            if entidad_guardada != entidad_actual {
+                continue;
             }
-            if jd.right().is_some() {
-                life.0 -= 30.0;
+
+            life.0 -= vida_restar;
+            break;
+        }
+    }
+
+    // Cuando la masa oscura golpeé al jugador
+    let masa_option = world.query::<(&Position, &Hitbox, &DamageToJugador)>().with::<&MasaOscura>().iter().map(|(a, b, c)| { (a.0, b.0, c.0) }).next();
+    let jugador_option = world.query::<(&Position, &Hitbox)>().with::<&Jugador>().iter().map(|(a, b)| { (a.0, b.0) }).next();
+
+    if let Some((masa_pos, masa_hitbox, masa_hit)) = masa_option && let Some((jugador_pos, jugador_hitbox)) = jugador_option {
+        if entidades_colisionando(masa_pos, masa_hitbox, jugador_pos, jugador_hitbox) {
+            for (velocity, life) in world.query_mut::<(&mut Velocity, &mut Life)>().with::<&Jugador>() {
+                life.0 -= masa_hit * delta;
+                velocity.0.x += 1000.0;
             }
         }
     }
 }
 
 fn entidades_colisionando(p1: Vec2, h1: Vec2, p2: Vec2, h2: Vec2) -> bool {
-    p1.x + h1.x > p2.x && p1.x < p2.x + h2.x &&
-    p1.y + h1.y > p2.y && p1.y < p2.y + h2.y
+    p1.x + h1.x > p2.x && p1.x < p2.x + h2.x && p1.y + h1.y > p2.y && p1.y < p2.y + h2.y
 }
 
 fn borrar_entidades(world: &mut World, entidades_borrables: Vec<Entity>) {
@@ -188,15 +314,14 @@ fn borrar_entidades(world: &mut World, entidades_borrables: Vec<Entity>) {
 
 fn sis_actualizar_jugador(
     delta: f32,
-    position: &mut Position, 
-    hitbox: &mut Hitbox, 
+    position: &mut Position,
+    hitbox: &mut Hitbox,
     velocity: &mut Velocity,
     animated_sprite: &mut AnimatedSprite,
     sprite_data: &mut SpriteData,
     jugador_estado: &mut JugadorEstado,
-    on_floor: &mut OnFloor
-)
-{
+    on_floor: &mut OnFloor,
+) {
     let plus_velocity_x = 800.0;
     let max_speed_x = 250.0;
     let friccion = 600.0;
@@ -214,14 +339,20 @@ fn sis_actualizar_jugador(
 
     velocity.0.x = clamp(velocity.0.x, -max_speed_x, max_speed_x);
 
-    if (!is_key_down(KeyCode::A) && !is_key_down(KeyCode::D)) || *jugador_estado == JugadorEstado::Attack {
-        if velocity.0.x > 0.0  {
+    if (!is_key_down(KeyCode::A) && !is_key_down(KeyCode::D))
+        || *jugador_estado == JugadorEstado::Attack
+    {
+        if velocity.0.x > 0.0 {
             velocity.0.x -= friccion * delta;
-            if velocity.0.x < 0.0 { velocity.0.x = 0.0 }
+            if velocity.0.x < 0.0 {
+                velocity.0.x = 0.0
+            }
         }
-        if velocity.0.x < 0.0  {
+        if velocity.0.x < 0.0 {
             velocity.0.x += friccion * delta;
-            if velocity.0.x > 0.0 { velocity.0.x = 0.0 }
+            if velocity.0.x > 0.0 {
+                velocity.0.x = 0.0
+            }
         }
     }
 
@@ -242,25 +373,31 @@ fn sis_actualizar_jugador(
     match *jugador_estado {
         JugadorEstado::Idle => {
             animated_sprite.set_animation(0);
-            if is_key_down(KeyCode::D) || is_key_down(KeyCode::A) { *jugador_estado = JugadorEstado::Run }
+            if is_key_down(KeyCode::D) || is_key_down(KeyCode::A) {
+                *jugador_estado = JugadorEstado::Run
+            }
             if !on_floor.0 {
                 animated_sprite.set_frame(0);
                 *jugador_estado = JugadorEstado::IdleJump;
             }
-        },
+        }
         JugadorEstado::Run => {
             animated_sprite.set_animation(1);
-            if !is_key_down(KeyCode::D) && !is_key_down(KeyCode::A) { *jugador_estado = JugadorEstado::Idle }
+            if !is_key_down(KeyCode::D) && !is_key_down(KeyCode::A) {
+                *jugador_estado = JugadorEstado::Idle
+            }
             if !on_floor.0 && animated_sprite.is_last_frame() {
                 animated_sprite.set_frame(0);
                 *jugador_estado = JugadorEstado::RunJump;
             }
-        },
+        }
         JugadorEstado::Attack => {
             animated_sprite.playing = true;
             animated_sprite.set_animation(4);
-            if animated_sprite.is_last_frame() { *jugador_estado = JugadorEstado::Idle }
-        },
+            if animated_sprite.is_last_frame() {
+                *jugador_estado = JugadorEstado::Idle
+            }
+        }
         JugadorEstado::IdleJump => {
             animated_sprite.set_animation(2);
             if animated_sprite.is_last_frame() {
@@ -271,7 +408,7 @@ fn sis_actualizar_jugador(
                 animated_sprite.set_animation(0);
                 *jugador_estado = JugadorEstado::Idle
             }
-        },
+        }
         JugadorEstado::RunJump => {
             animated_sprite.set_animation(3);
             if animated_sprite.is_last_frame() {
@@ -284,19 +421,18 @@ fn sis_actualizar_jugador(
             }
         }
     }
-
 }
 
 fn sis_actualizar_demonios(
     jugador_center: &Vec2,
     delta: f32,
-    position: &mut Position, 
-    hitbox: &Hitbox, 
+    position: &mut Position,
+    hitbox: &Hitbox,
     velocity: &mut Velocity,
     max_speed: &MaxSpeed,
     animated_sprite: &mut AnimatedSprite,
     sprite_data: &mut SpriteData,
-    on_floor: &mut OnFloor
+    on_floor: &mut OnFloor,
 ) {
     let self_center = vec2(
         position.0.x + (hitbox.0.x * 0.5),
@@ -337,7 +473,6 @@ fn sis_actualizar_demonios(
         }
     }
 
-
     // Control de lo visual
     if jugador_center.x > self_center.x {
         sprite_data.is_flip = false
@@ -346,27 +481,45 @@ fn sis_actualizar_demonios(
     }
 }
 
-fn sis_actualizar_camara(
-    camara2d: &mut Camera2D,
-    delta: f32,
-    objetive_position: &mut Position
-) {
+fn sis_actualizar_camara(camara2d: &mut Camera2D, delta: f32, objetive_position: &mut Position) {
     let camara_suavizado = 10.0;
 
     let lerp_factor = 1.0 - (-camara_suavizado * delta).exp();
     camara2d.target.x = camara2d.target.x.lerp(objetive_position.0.x, lerp_factor);
 }
 
-pub fn sis_render(world: &World, recursos: &recursos::Recursos) {
-    for (position, hitbox,
-        texture, animated_sprite_option,
-        sprite_data, invertir_color
-    ) in &mut world.query::<(
+pub fn sis_render(
+    game: &GameManager,
+    world: &World,
+    recursos: &recursos::Recursos,
+    camara2d: &Camera2D,
+    puntaje_global_option: Option<&i32>,
+) {
+    // El acto 2 se dibujará de forma un poco diferente
+    if matches!(game.scene, Scene::Act2(_)) { return; }
+
+    let (color_primario, color_secundario);
+    if game.scene == Scene::Act1(true) {
+        color_primario = WHITE;
+        color_secundario = BLACK;
+    } else {
+        color_primario = BLACK;
+        color_secundario = WHITE;
+    }
+
+    // FONDO
+    clear_background(color_primario);
+
+    for (position, hitbox, texture, animated_sprite_option, sprite_data, invertir_color) in
+        &mut world.query::<(
             &Position,
-            Without<&Hitbox, &Proyectil>, 
-            &Texture2D, Option<&AnimatedSprite>, 
-            &SpriteData, Option<&InvertirColor>,
-        )>() {
+            &Hitbox,
+            &Texture2D,
+            Option<&AnimatedSprite>,
+            &SpriteData,
+            Option<&InvertirColor>,
+        )>().without::<&Proyectil>()
+    {
         draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, GREEN);
 
         if let Some(animated_sprite) = animated_sprite_option {
@@ -383,15 +536,17 @@ pub fn sis_render(world: &World, recursos: &recursos::Recursos) {
 
             draw_texture_ex(
                 &texture,
-                draw_x, 
-                draw_y - 10.0, 
+                draw_x + sprite_data.offset.x,
+                draw_y + sprite_data.offset.y,
                 WHITE,
                 DrawTextureParams {
                     source: Some(animated_sprite.frame().source_rect),
-                    dest_size: Some(vec2(rect.x * 5.0, rect.y * 5.0)),
+                    dest_size: Some(vec2(rect.x * sprite_data.scale.x, rect.y * sprite_data.scale.y)),
                     flip_x: sprite_data.is_flip,
-                    ..Default::default() 
-                }
+                    flip_y: sprite_data.is_flip_h,
+                    rotation: sprite_data.rotation,
+                    ..Default::default()
+                },
             );
         } else {
             let rect = texture.size();
@@ -407,47 +562,130 @@ pub fn sis_render(world: &World, recursos: &recursos::Recursos) {
 
             draw_texture_ex(
                 &texture,
-                draw_x, 
-                draw_y - 10.0, 
+                draw_x,
+                draw_y - 10.0,
                 WHITE,
                 DrawTextureParams {
                     dest_size: Some(vec2(rect.x * 5.0, rect.y * 5.0)),
                     flip_x: sprite_data.is_flip,
-                    ..Default::default() 
-                }
+                    flip_y: sprite_data.is_flip_h,
+                    rotation: sprite_data.rotation,
+                    ..Default::default()
+                },
             );
         }
 
-        let t = format!("Pos xy: {:.2} {:.2}", position.0.x, position.0.y); 
-        draw_text(t, position.0.x, position.0.y, 16.0, BLACK);
+        let t = format!("Pos xy: {:.2} {:.2}", position.0.x, position.0.y);
+        draw_text(t, position.0.x, position.0.y, 16.0, color_secundario);
     }
 
     // Formas simples
-    for (_, pos, hit) in &mut world.query::<(&FormaSimple, &Position, &Hitbox)>() {
-        draw_rectangle(pos.0.x, pos.0.y, hit.0.x, hit.0.y, GREEN);
+    for (forma_simple, pos, hit) in &mut world.query::<(&FormaSimple, &Position, &Hitbox)>() {
+        draw_rectangle(pos.0.x, pos.0.y, hit.0.x, hit.0.y, forma_simple.0);
     }
 
-    for (_, position, hitbox, texto) in &mut world.query::<(&Proyectil, &Position, &Hitbox, &ProyectilTexto)>() {
-        draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, BLACK);
-        draw_text_ex(&texto.0, position.0.x, position.0.y + 16.0, TextParams { font: Some(&recursos.fuente_texto), font_size: 16, color: WHITE, ..Default::default() });
+    // Esto renderiza los textos con insultos (proyectiles)
+    for (_, position, hitbox, texto) in
+        &mut world.query::<(&Proyectil, &Position, &Hitbox, &ProyectilTexto)>()
+    {
+        draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, color_secundario);
+        draw_text_ex(
+            &texto.0,
+            position.0.x,
+            position.0.y + 16.0,
+            TextParams {
+                font: Some(&recursos.fuente_texto),
+                font_size: 16,
+                color: color_primario,
+                ..Default::default()
+            },
+        );
     }
+
+    // Renderiza las barritas de vida de las entidades
+    for (life, pos) in &mut world.query::<(&Life, &Position)>() {
+        let ancho = (life.0 / 100.0) * 70.0;
+        draw_rectangle(pos.0.x, pos.0.y - 20.0, ancho, 16.0, color_secundario);
+    }
+
+    // Renderizar la puntuación global (Solo para el Acto 1 y 3)
+    let is_act1_or_act3 = matches!(game.scene, Scene::Act1(_) | Scene::Act3(_));
+    if let Some(puntaje_global) = puntaje_global_option && is_act1_or_act3 {
+        // Esta es la barra que hace de suelo xd (la corregí al cambiar como contengo todo el juego)
+        draw_rectangle(camara2d.target.x - VIRTUAL_WIDTH as f32, SUELO, 2000.0, 8.0, color_secundario);
+
+        let pos = vec2(
+            camara2d.target.x - (VIRTUAL_WIDTH / 2) as f32 + (32.0 * 8.0),
+            camara2d.target.y - (VIRTUAL_HEIGHT / 2) as f32,
+        );
+        draw_rectangle(pos.x - 16.0, pos.y + 16.0, 732.0, 64.0, color_secundario);
+        draw_rectangle(
+            pos.x - 8.0,
+            pos.y + 24.0,
+            (*puntaje_global as f32 / 100.0) * 700.0 + 16.0,
+            48.0,
+            LIGHTGRAY,
+        );
+        draw_rectangle(
+            pos.x,
+            pos.y + 32.0,
+            (*puntaje_global as f32 / 100.0) * 700.0,
+            32.0,
+            color_primario,
+        );
+    }
+
+    draw_vignette(game,0.6, color_secundario);
 }
 
-
 // Auxiliares
-fn crear_proyectil_insulto(world: &mut World, recursos: &recursos::Recursos, origen: Vec2, direccion: Vec2) {
+// Por que le puse este nombre xd?
+fn crear_proyectil_insulto(
+    world: &mut World,
+    recursos: &recursos::Recursos,
+    origen: Vec2,
+    direccion: Vec2,
+) {
+    let direccion = vec2(direccion.x + gen_range(-50.0, 150.0), direccion.y - 100.0);
     let dir = (direccion - origen).normalize_or_zero();
-    let velocidad = gen_range(350.0, 500.0);
+    let velocidad = gen_range(400.0, 500.0);
 
-    let insultos = ["no puedes", "no seras alguien grande", "No llegaras lejos"].into_iter().collect::<Vec<&str>>();
+    let insultos = [
+        "no puedes",
+        "no seras alguien grande",
+        "No llegaras lejos",
+        "lavida",
+    ]
+    .into_iter()
+    .collect::<Vec<&str>>();
 
-    let insulto = insultos.get(gen_range(0, insultos.len())).unwrap().to_string();
+    let insulto = insultos
+        .get(gen_range(0, insultos.len()))
+        .unwrap()
+        .to_string();
     world.spawn((
         Position(origen),
         Hitbox(vec2(insulto.chars().count() as f32 * 9.5, 20.0)),
-        Velocity(vec2(dir.x * velocidad, (dir.y * velocidad) + gen_range(-50.0, 50.0))),
+        Velocity(vec2(dir.x * velocidad, dir.y * velocidad)),
         ProyectilTexto(insulto),
         LifeTime(8.0),
-        Proyectil
+        DamageToJugador(25.0),
+        Proyectil,
     ));
+}
+pub fn draw_vignette(game: &GameManager, intensity: f32, color: Color) {
+    if intensity <= 0.0 {
+        return;
+    }
+    
+    let layers = 100;
+
+    let opacidad_multiplicador: f32 = if color == BLACK { 2.0 } else { 10.0 };
+    
+    let pos = game.camara2d.target;
+    for i in 0..layers {
+        let porcentaje = (i as f32 / layers as f32) * (256.0 * 3.0);
+        let opacidad = porcentaje * intensity;
+        draw_circle_lines(pos.x, pos.y, porcentaje, 9.0, Color::new(color.r, color.g, color.b, opacidad / (255.0 * opacidad_multiplicador)));
+    }
 }

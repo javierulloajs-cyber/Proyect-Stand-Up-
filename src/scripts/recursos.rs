@@ -12,6 +12,9 @@ pub struct Recursos {
     pub shield_sprite: Texture2D,
     pub sword_sprite: Texture2D,
 
+    pub masa_oscura_sheet: Texture2D,
+    pub masa_oscura_animatedsprite: animation::AnimatedSprite,
+
     pub fuente_texto: Font
 }
 
@@ -22,6 +25,7 @@ impl Recursos {
         rutas_sprites.push("assets/sprites/Player_Sheet_Black.png"); // 1
         rutas_sprites.push("assets/sprites/shield_black.png"); // 2
         rutas_sprites.push("assets/sprites/sword_white.png"); // 3
+        rutas_sprites.push("assets/sprites/masa_oscura.png"); // 3
 
         let sprites_cargados = Self::cargar_texturas(rutas_sprites).await;
 
@@ -67,6 +71,16 @@ impl Recursos {
 
             shield_sprite: sprites_cargados[2].clone(),
             sword_sprite: sprites_cargados[3].clone(),
+
+            masa_oscura_sheet: sprites_cargados[4].clone(),
+            masa_oscura_animatedsprite: AnimatedSprite::new(256, 64, &[
+                Animation {
+                    name: "unic_animation".to_string(),
+                    row: 0,
+                    frames: 6,
+                    fps: 12
+                }
+            ], true),
 
             fuente_texto: load_ttf_font("assets/fuentes/Matcha Style.ttf").await.unwrap()
         }

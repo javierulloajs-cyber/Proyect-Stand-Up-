@@ -8,8 +8,8 @@ use componentes::*;
 mod sistemas;
 #[path = "scripts/recursos.rs"]
 mod recursos;
-#[path = "scripts/gameover_screen.rs"]
-mod gameover_screen;
+#[path = "scripts/screens.rs"]
+mod screens;
 
 const VIRTUAL_WIDTH: i32 = 1280;
 const VIRTUAL_HEIGHT: i32 = 720;
@@ -22,6 +22,14 @@ enum Scene {
     Act3(bool),
     GameOver(bool),
     FinalScreen(bool)
+}
+
+struct GameManager {
+    camara2d: Camera2D,
+    world: World,
+    recursos: recursos::Recursos,
+    scene: Scene,
+    puntaje_global: i32
 }
 
 fn config() -> Conf {
@@ -42,46 +50,85 @@ async fn main() {
     let render_tar = render_target(VIRTUAL_WIDTH as u32, VIRTUAL_HEIGHT as u32);
     render_tar.texture.set_filter(FilterMode::Nearest);
     
-    let mut camara2d = Camera2D {
+    let camara2d = Camera2D {
         render_target: Some(render_tar.clone()),
         zoom: vec2(2.0 / VIRTUAL_WIDTH as f32, 2.0 / VIRTUAL_HEIGHT as f32),
         target: vec2(0.0, 0.0),
         ..Default::default()
     };
 
-    let mut world = World::new();
+    let world = World::new();
     let recursos = recursos::Recursos::new().await;
-    let mut scene = Scene::Act1(false);
+    let scene = Scene::Act2(false);
+    let puntaje_global = 0;
+
+    let mut game = GameManager {
+        camara2d,
+        world,
+        recursos,
+        scene,
+        puntaje_global
+    };
 
     loop {
         // Actualizar
-        match scene {
-            Scene::Act1(_) => {
-                if scene == Scene::Act1(false) {
-                    iniciar_acto1(&mut world, &recursos);
-                    scene = Scene::Act1(true);
+        match game.scene {
+            Scene::Menu(_) =>  {
+                if game.scene == Scene::Menu(false) {
+                    screens::menu_init(&mut game);
+                    game.scene = Scene::Menu(true);
                 }
 
-                actualizar_acto1(&mut world, &recursos, &mut camara2d, &mut scene);
-            },
-            Scene::GameOver(_) => {
-                if scene == Scene::GameOver(false) {
-                    gameover_screen::gameover_init(&mut world, &recursos, &mut camara2d);
-                    scene = Scene::GameOver(true);
+                screens::menu_update(&mut game);
+            }
+            Scene::Act1(_) => {
+                if game.scene == Scene::Act1(false) {
+                    iniciar_acto1(&mut game.world, &game.recursos);
+                    game.scene = Scene::Act1(true);
                 }
+
+                actualizar_acto1(&mut game);
+            },
+            Scene::Act2(_) => {
+                if game.scene == Scene::Act2(false) {
+                    screens::act2_init(&mut game);
+                    game.scene = Scene::Act2(true);
+                }
+
+                screens::act2_update(&mut game);
+            },
+            Scene::Act3(_) => {
+                if game.scene == Scene::Act3(false) {
+                    screens::act3_init(&mut game);
+                    game.scene = Scene::Act3(true);
+                }
+
+                screens::act3_update(&mut game);
+            }
+            Scene::GameOver(_) => {
+                if game.scene == Scene::GameOver(false) {
+                    screens::gameover_init(&mut game);
+                    game.scene = Scene::GameOver(true);
+                }
+                screens::gameover_update(&game.world, &mut game.camara2d, &mut game.scene);
             }
             _=> break
         }
 
-        set_camera(&camara2d);
-        clear_background(WHITE);
+        set_camera(&game.camara2d);
+
         // Dibujar
+        // Esceptua solo el acto 2
+        match game.scene {
+            Scene::Act2(_) => {
+                screens::act2_draw(&game);
+            },
+            _=> {
+                sistemas::sis_render(&game, &game.world, &game.recursos, &game.camara2d, Some(&game.puntaje_global));
+            }
+        }
 
-        sistemas::sis_render(&world, &recursos);
-
-        draw_rectangle(-50.0, -50.0, 100.0, 100.0, LIME);
-        draw_text("Hola mundo", -25.0, -25.0, 16.0, BLACK);
-
+        // draw_text(format!("{:?}", game.scene), 0.0, 0.0, 16.0, BLACK); // saber la escena actual
         set_default_camera();
 
         // Lienzo donde se dibujará todo el juego
@@ -99,6 +146,8 @@ async fn main() {
 
 
 fn iniciar_acto1(world: &mut World, recursos: &recursos::Recursos) {
+    world.clear(); // Limpiar antes de comenzar
+
     world.spawn((
         Position(vec2(0.0, 50.0)),
         Hitbox(vec2(70.0, 130.0)),
@@ -123,26 +172,30 @@ fn iniciar_acto1(world: &mut World, recursos: &recursos::Recursos) {
         Escudo
     ));
 
-    // Objeto que seguira y hara daño al jugador
+    // Objeto que seguira y hara daño al jugador (Masa oscura)
     world.spawn((
         Position(vec2(-10900.0, 80.0)),
         Hitbox(vec2(10000.0, 400.0)),
         Velocity(vec2(200.0, 0.0)),
-        recursos.shield_sprite.clone(),
-        SpriteData::default(),
+        recursos.masa_oscura_sheet.clone(),
+        recursos.masa_oscura_animatedsprite.clone(),
+        SpriteData {offset: vec2(3700.0, -100.0), scale: vec2(8.0, 8.0), ..Default::default()},
         Volar,
-        DamageToJugador(10.0)
+        MasaOscura,
+        DamageToJugador(100.0)
     ));
 }
 
-fn actualizar_acto1(world: &mut World, recursos: &recursos::Recursos, camara2d: &mut Camera2D, scene: &mut Scene) {
-    sistemas::sis_actualizar(world, recursos, camara2d, scene);
+fn actualizar_acto1(game: &mut GameManager) {
+    sistemas::sis_actualizar(&mut game.world, &game.recursos, &mut game.camara2d, &mut game.scene, &mut game.puntaje_global);
 
-    let jugador_pos = world.query::<(&Jugador, &Position)>().into_iter().map(|(_, pos)| { *pos }).next().expect("Sin jugador");
+    let jugador_pos = game.world.query::<(&Jugador, &Position)>().into_iter().map(|(_, pos)| { *pos }).next().expect("Sin jugador");
 
-    let insuficientes_demonios  = world.query::<&Demonio>().iter().count() < 10;
+    // Cuenta los demonios
+    let insuficientes_demonios  = game.world.query::<&Demonio>().iter().count() < 10;
+    // Crea otro hasta que sea igual a 10
     if insuficientes_demonios {
-        world.spawn((
+        game.world.spawn((
             Position(vec2(jugador_pos.0.x + gen_range(900.0, 2500.0), -600.0)),
             MaxSpeed(gen_range(80.0, 150.0)),
             Hitbox(vec2(70.0, 140.0)),
@@ -152,11 +205,16 @@ fn actualizar_acto1(world: &mut World, recursos: &recursos::Recursos, camara2d: 
             DisparoCadencia(gen_range(3.5, 5.0)),
             DisparoTimeDelay(gen_range(3.0, 5.0)),
             Life(100.0),
-            recursos.player_sheet_black.clone(),
-            recursos.player_animatedsprite.clone(),
+            game.recursos.player_sheet_black.clone(),
+            game.recursos.player_animatedsprite.clone(),
             SpriteData::default(),
             Volar,
             Demonio
         ));
+    }
+
+    if game.puntaje_global >= 100 {
+        game.scene = Scene::Act2(false);
+        game.puntaje_global = 0;
     }
 }
