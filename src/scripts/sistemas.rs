@@ -1,4 +1,4 @@
-use macroquad::{experimental::animation::AnimatedSprite, rand::gen_range};
+use macroquad::{audio::stop_sound, experimental::animation::AnimatedSprite, rand::gen_range};
 
 use crate::*;
 
@@ -11,6 +11,8 @@ pub fn sis_actualizar(
     camara2d: &mut Camera2D,
     scene: &mut Scene,
     puntuacion_global: &mut i32,
+    idioma: &String,
+    frases_desmotivadoras: &HashMap<String, Vec<String>>,
 ) {
     let delta = get_frame_time().min(0.05);
     let mut entidades_borrables: Vec<Entity> = Vec::new(); // Entidades que seran borradas al final de la función
@@ -51,7 +53,7 @@ pub fn sis_actualizar(
 
         // Caso para la ESPADA
         if espada_option.is_some() {
-            let max_distance = 50.0;
+            let max_distance = 100.0;
 
             let offset_from_player = mouse_pos - jugador_center;
             let new_center = if offset_from_player.length() > max_distance {
@@ -173,10 +175,10 @@ pub fn sis_actualizar(
     }
 
     for pos in proyectiles_inicial_position {
-        crear_proyectil_insulto(world, recursos, pos, jugador_center);
+        crear_proyectil_insulto(world, recursos, idioma, frases_desmotivadoras, pos, jugador_center);
     }
 
-    sis_colisiones(world, delta, &mut entidades_borrables, &scene, puntuacion_global);
+    sis_colisiones(world, recursos, delta, &mut entidades_borrables, &scene, puntuacion_global);
 
     // Limite del puntaje
     if *puntuacion_global > 100 {
@@ -198,6 +200,7 @@ pub fn sis_actualizar(
 
             if lifetime.0 <= 0.0 || esta_lejos {
                 entidades_borrables.push(entidad);
+                play_sound(&recursos.sonido_demon_dead, PlaySoundParams { looped: false, volume: 0.9 });
             }
         }
     }
@@ -217,25 +220,37 @@ pub fn sis_actualizar(
     borrar_entidades(world, entidades_borrables);
 }
 
-pub fn sistema_botones(world: &World, camara2d: &Camera2D, scene: &mut Scene) {
-    for (boton, posicion, hitbox) in &mut world.query::<(&Boton, &Position, &Hitbox)>() {
+pub fn sistema_botones(game: &mut GameManager) {
+    for (boton, posicion, hitbox) in &mut game.world.query::<(&Boton, &Position, &Hitbox)>() {
         // PLAY GAME
-        let mut mouse_pos: Vec2 = camara2d.screen_to_world(mouse_position().into());
+        let mut mouse_pos: Vec2 = game.camara2d.screen_to_world(mouse_position().into());
         mouse_pos.y = -mouse_pos.y;
 
         if !is_mouse_button_pressed(MouseButton::Left) { continue; }
         if !(mouse_pos.x > posicion.0.x && mouse_pos.x < posicion.0.x + hitbox.0.x && mouse_pos.y > posicion.0.y && mouse_pos.y <  posicion.0.y + hitbox.0.y) { continue; }
 
         let boton_name = boton.0.to_lowercase();
-        if boton_name == "play" { *scene = Scene::Act1(false) }
-        if boton_name == "menu" { *scene = Scene::Menu(false) }
+        if boton_name == "play" {
+            if game.actos_terminados == (true, true, false) || game.actos_terminados == (true, false, false) {
+                game.scene = Scene::Act3(false)
+            } else {
+                game.scene = Scene::Act1(false)
+            }
+        }
+        if boton_name == "menu" { game.scene = Scene::Menu(false) }
         if boton_name == "quit" { std::process::exit(0) }
+        if boton_name == "spanish" { game.idioma = "esp".to_string() }
+        if boton_name == "english" { game.idioma = "eng".to_string() }
+        if boton_name == "spanish" || boton_name == "english" {
+            game.scene = Scene::Menu(false);
+        }
         
     }
 }
 
 pub fn sis_colisiones(
     world: &mut World,
+    recursos: &recursos::Recursos,
     delta: f32,
     entidades_borrables: &mut Vec<Entity>,
     scene: &Scene,
@@ -265,11 +280,23 @@ pub fn sis_colisiones(
             if entidades_colisionando(position1.0, hitbox1.0, position2.0, hitbox2.0) {
                 // Evita borrrar la masa oscura xd
                 entidades_borrables.push(proyectil_entidad);
+                play_sound(&recursos.sonido_proyectil_explode, PlaySoundParams { looped: false, volume: 0.7 });
                 if matches!(scene, Scene::Act1(_)) {
-                    *puntuacion_global += 10;
+                    *puntuacion_global += 1; // Forma 1 de obtener puntuacion
                     break;
                 }
                 
+            }
+        }
+    }
+
+
+    for (enemigo_entidad, enemigo_pos, enemigo_hitbox) in &mut world.query::<(Entity, &Position, &Hitbox)>().with::<&Demonio>() {
+        for (espada_pos, espada_hitbox) in &mut world.query::<(&Position, &Hitbox)>().with::<&Espada>() {
+            if entidades_colisionando(enemigo_pos.0, enemigo_hitbox.0, espada_pos.0, espada_hitbox.0) {
+                quitar_vida_entidad.push((enemigo_entidad, 50.0)); // La vida valio queso, de un golpe se muere xd
+                *puntuacion_global += 2; // Forma 2 de obtener puntuacion (no hay más)
+                play_sound(&recursos.sonido_ataque_espada, PlaySoundParams { looped: false, volume: 0.9 });
             }
         }
     }
@@ -283,6 +310,7 @@ pub fn sis_colisiones(
                 continue;
             }
 
+            play_sound(&recursos.sonido_proyectil_explode, PlaySoundParams { looped: false, volume: 0.7 });
             life.0 -= vida_restar;
             break;
         }
@@ -364,10 +392,10 @@ fn sis_actualizar_jugador(
         velocity.0.x += dirx * plus_velocity_x * delta;
     }
 
-    if is_key_pressed(KeyCode::G) && *jugador_estado != JugadorEstado::Attack {
-        animated_sprite.set_frame(0);
-        *jugador_estado = JugadorEstado::Attack;
-    }
+    //if is_key_pressed(KeyCode::G) && *jugador_estado != JugadorEstado::Attack {
+    //    animated_sprite.set_frame(0);
+    //    *jugador_estado = JugadorEstado::Attack;
+    //}
 
     // Control de animaciones y hitbox
     match *jugador_estado {
@@ -391,7 +419,7 @@ fn sis_actualizar_jugador(
                 *jugador_estado = JugadorEstado::RunJump;
             }
         }
-        JugadorEstado::Attack => {
+        JugadorEstado::Attack => { // TODO: En deshuso
             animated_sprite.playing = true;
             animated_sprite.set_animation(4);
             if animated_sprite.is_last_frame() {
@@ -488,6 +516,32 @@ fn sis_actualizar_camara(camara2d: &mut Camera2D, delta: f32, objetive_position:
     camara2d.target.x = camara2d.target.x.lerp(objetive_position.0.x, lerp_factor);
 }
 
+pub fn sis_musica(game: &mut GameManager) {
+    let play = |m: &macroquad::audio::Sound| {
+        stop_sound(&game.recursos.music_tema_principal);
+        stop_sound(&game.recursos.music_tema_acto1);
+        stop_sound(&game.recursos.music_tema_acto2);
+        stop_sound(&game.recursos.music_tema_acto3);
+        play_sound(m, PlaySoundParams { volume: 1.0, looped: true } );
+    };
+
+    match game.scene {
+        Scene::Act1(false) => {
+            play(&game.recursos.music_tema_acto1)
+        }
+        Scene::Act2(false) => {
+            play(&game.recursos.music_tema_acto2 );
+        }
+        Scene::Act3(false) => {
+            play(&game.recursos.music_tema_acto3);
+        }
+        Scene::Menu(false) | Scene::GameOver(false) | Scene::FinalScreen(false) => {
+            play(&game.recursos.music_tema_principal);
+        },
+        _=> {}
+    }
+}
+
 pub fn sis_render(
     game: &GameManager,
     world: &World,
@@ -518,9 +572,9 @@ pub fn sis_render(
             Option<&AnimatedSprite>,
             &SpriteData,
             Option<&InvertirColor>,
-        )>().without::<&Proyectil>()
+        )>().without::<(&Proyectil, &Boton)>()
     {
-        draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, GREEN);
+        //draw_rectangle(position.0.x, position.0.y, hitbox.0.x, hitbox.0.y, GREEN);
 
         if let Some(animated_sprite) = animated_sprite_option {
             let rect = animated_sprite.frame().dest_size;
@@ -575,13 +629,13 @@ pub fn sis_render(
             );
         }
 
-        let t = format!("Pos xy: {:.2} {:.2}", position.0.x, position.0.y);
-        draw_text(t, position.0.x, position.0.y, 16.0, color_secundario);
+        //let t = format!("Pos xy: {:.2} {:.2}", position.0.x, position.0.y);
+        //draw_text(t, position.0.x, position.0.y, 16.0, color_secundario);
     }
 
     // Formas simples
     for (forma_simple, pos, hit) in &mut world.query::<(&FormaSimple, &Position, &Hitbox)>() {
-        draw_rectangle(pos.0.x, pos.0.y, hit.0.x, hit.0.y, forma_simple.0);
+        //draw_rectangle(pos.0.x, pos.0.y, hit.0.x, hit.0.y, forma_simple.0);
     }
 
     // Esto renderiza los textos con insultos (proyectiles)
@@ -603,9 +657,10 @@ pub fn sis_render(
     }
 
     // Renderiza las barritas de vida de las entidades
+    let barrita_color = Color::new(color_secundario.r, color_secundario.g, color_secundario.b, 0.5);
     for (life, pos) in &mut world.query::<(&Life, &Position)>() {
         let ancho = (life.0 / 100.0) * 70.0;
-        draw_rectangle(pos.0.x, pos.0.y - 20.0, ancho, 16.0, color_secundario);
+        draw_rectangle(pos.0.x, pos.0.y - 20.0, ancho, 16.0, barrita_color);
     }
 
     // Renderizar la puntuación global (Solo para el Acto 1 y 3)
@@ -638,11 +693,124 @@ pub fn sis_render(
     draw_vignette(game,0.6, color_secundario);
 }
 
+pub fn sis_render_dialogos(game: &mut GameManager) {
+    for (texto_dialogo, position, color, texto_escala_option) in game.world.query_mut::<(&mut TextoDialogo, &Position, &Color, Option<&TextoEscala>)>() {
+        // Suma y limita el contador para evitar sobrepasar el limite
+        texto_dialogo.contador += get_frame_time() * 12.0;
+        if texto_dialogo.contador > texto_dialogo.texto.chars().count() as f32 {
+            texto_dialogo.contador = texto_dialogo.texto.chars().count() as f32;
+            texto_dialogo.completamente_renderizado = true;
+        }
+
+        let texto_mostrable = texto_dialogo
+            .texto
+            .chars()
+            .take(texto_dialogo.contador.floor() as usize)
+            .collect::<String>();
+            
+        
+        let escala = if let Some(v) = texto_escala_option {
+            v.0
+        } else {
+            16
+        };
+
+        draw_text_ex(
+            texto_mostrable,
+            position.0.x,
+            position.0.y + 16.0,
+            TextParams {
+                font: Some(&game.recursos.fuente_texto),
+                font_size: escala,
+                color: *color,
+                ..Default::default()
+            },
+        );
+    }
+}
+
+pub fn sis_render_botones(game: &mut GameManager) {
+    for (position, hitbox, sprite_data, texture, animated_sprite) in game.world.query_mut::<(&Position, &Hitbox, &SpriteData, &Texture2D, &mut AnimatedSprite)>().with::<&Boton>() {
+        let rect = animated_sprite.frame().dest_size;
+        let tam_dibujo = vec2(rect.x * 5.0, rect.y * 5.0);
+
+        let centro_hitbox = vec2(
+            position.0.x + hitbox.0.x * 0.5,
+            position.0.y + hitbox.0.y * 0.5,
+        );
+
+        let draw_x = centro_hitbox.x - tam_dibujo.x * 0.5;
+        let draw_y = centro_hitbox.y - tam_dibujo.y * 0.5;
+
+        animated_sprite.set_frame(sprite_data.frame_inicial);
+
+        draw_texture_ex(
+            &texture,
+            draw_x + sprite_data.offset.x,
+            draw_y + sprite_data.offset.y,
+            WHITE,
+            DrawTextureParams {
+                source: Some(animated_sprite.frame().source_rect),
+                dest_size: Some(vec2(rect.x * sprite_data.scale.x, rect.y * sprite_data.scale.y)),
+                flip_x: sprite_data.is_flip,
+                flip_y: sprite_data.is_flip_h,
+                rotation: sprite_data.rotation,
+                ..Default::default()
+            },
+        );
+    }
+}
+
 // Auxiliares
+pub fn crear_dialogo<T: AsRef<str>>(game: &mut GameManager, texto: T, pos: Vec2, color: Color) {
+    // Asegura que no se vuelva a crear otro texto clonado
+    let exist = game
+        .world
+        .query::<&TextoDialogo>()
+        .iter()
+        .any(|x| { &x.texto == texto.as_ref() });
+
+    // No avanzará si ya existe
+    if exist { return }
+
+    // crea el nuevo texto
+    game
+        .world
+        .spawn((
+            Position(pos),
+            color,
+            TextoDialogo { texto: texto.as_ref().to_owned(), contador: 0.0, completamente_renderizado: false }
+        ));
+}
+
+pub fn crear_titulo<T: AsRef<str>>(game: &mut GameManager, texto: T, pos: Vec2, color: Color, scale: TextoEscala) {
+    // Asegura que no se vuelva a crear otro texto clonado
+    let exist = game
+        .world
+        .query::<&TextoDialogo>()
+        .iter()
+        .any(|x| { &x.texto == texto.as_ref() });
+
+    // No avanzará si ya existe
+    if exist { return }
+
+    // crea el nuevo texto
+    game
+        .world
+        .spawn((
+            Position(pos),
+            scale,
+            color,
+            TextoDialogo { texto: texto.as_ref().to_owned(), contador: 0.0, completamente_renderizado: false }
+        ));
+}
+
 // Por que le puse este nombre xd?
 fn crear_proyectil_insulto(
     world: &mut World,
     recursos: &recursos::Recursos,
+    idioma: &String,
+    frases_desmotivadoras: &HashMap<String, Vec<String>>,
     origen: Vec2,
     direccion: Vec2,
 ) {
@@ -650,24 +818,20 @@ fn crear_proyectil_insulto(
     let dir = (direccion - origen).normalize_or_zero();
     let velocidad = gen_range(400.0, 500.0);
 
-    let insultos = [
-        "no puedes",
-        "no seras alguien grande",
-        "No llegaras lejos",
-        "lavida",
-    ]
-    .into_iter()
-    .collect::<Vec<&str>>();
+    let random_number = gen_range(0, frases_desmotivadoras.get(idioma).expect("Crear Proyectil: Algo salio mal (1)").len());
+    let frase = frases_desmotivadoras
+    .get(idioma)
+    .expect("Crear Proyectil: Algo salio mal (2)")
+    .get(random_number)
+    .expect("Crear Proyectil: La frase no existe (3)")
+    .to_owned();
 
-    let insulto = insultos
-        .get(gen_range(0, insultos.len()))
-        .unwrap()
-        .to_string();
+    play_sound(&recursos.sonido_proyectil_disparado, PlaySoundParams { looped: false, volume: 0.9 });
     world.spawn((
         Position(origen),
-        Hitbox(vec2(insulto.chars().count() as f32 * 9.5, 20.0)),
+        Hitbox(vec2(frase.chars().count() as f32 * 9.5, 20.0)),
         Velocity(vec2(dir.x * velocidad, dir.y * velocidad)),
-        ProyectilTexto(insulto),
+        ProyectilTexto(frase),
         LifeTime(8.0),
         DamageToJugador(25.0),
         Proyectil,
@@ -688,4 +852,90 @@ pub fn draw_vignette(game: &GameManager, intensity: f32, color: Color) {
         let opacidad = porcentaje * intensity;
         draw_circle_lines(pos.x, pos.y, porcentaje, 9.0, Color::new(color.r, color.g, color.b, opacidad / (255.0 * opacidad_multiplicador)));
     }
+}
+
+
+pub fn inicializar_dialogos_y_frases(game: &mut GameManager) {
+    *game.frases_desmotivadoras
+        .entry("esp".to_string())
+        .or_insert_with(Vec::new) = vec![
+            "no puedes",
+            "no seras alguien grande",
+            "No llegaras lejos",
+            "mejor rindete",
+            "es inutil intentarlo",
+            "solo pierdes el tiempo",
+            "nunca lo lograras",
+            "no sirves para esto",
+            "te quedaras atras",
+            "no tienes lo que hace falta",
+            "todo saldra mal",
+            "es demasiado tarde",
+            "nadie cree en ti",
+            "solo estas estorbando",
+            "no cambiaras nada",
+            "vas a fracasar",
+            "no es para ti",
+            "dejalo ya",
+            "no vale la pena",
+            "siempre caes igual",
+            "no estas listo",
+            "te estas enganando",
+            "no hay salida",
+            "eres insuficiente",
+            "se te acaba el tiempo",
+            "no vas a poder",
+            "mejor no intentes",
+            "solo te haces ilusiones",
+            "no destacaras jamas",
+            "vas directo a caer",
+            "no tienes oportunidad",
+            "es un sueno hueco",
+            "no aguantaras mas",
+        ]
+    .into_iter()
+    .map(|x| x.to_string())
+    .collect();
+
+    *game.frases_desmotivadoras
+        .entry("eng".to_string())
+        .or_insert_with(Vec::new) = vec![
+            "you cant",
+            "you wont be someone great",
+            "you wont go far",
+            "just give up",
+            "its pointless to try",
+            "just wasting your time",
+            "youll never make it",
+            "youre no good at this",
+            "youll fall behind",
+            "you dont have what it takes",
+            "everything will go wrong",
+            "its way too late",
+            "nobody believes in you",
+            "youre just in the way",
+            "you wont change anything",
+            "youre going to fail",
+            "this isnt for you",
+            "drop it already",
+            "its not worth it",
+            "you always fall the same",
+            "youre not ready",
+            "youre fooling yourself",
+            "theres no way out",
+            "youre not enough",
+            "time is running out",
+            "you wont be able to",
+            "better not even try",
+            "just getting your hopes up",
+            "youll never stand out",
+            "heading straight for a fall",
+            "you dont stand a chance",
+            "its an empty dream",
+            "you wont last much longer",
+        ]
+    .into_iter()
+    .map(|x| x.to_string())
+    .collect();
+
 }

@@ -1,4 +1,6 @@
-use macroquad::{prelude::*, rand::gen_range};
+use std::collections::HashMap;
+
+use macroquad::{audio::{PlaySoundParams, play_sound}, prelude::*, rand::gen_range};
 use hecs::*;
 
 #[path ="scripts/componentes.rs"]
@@ -29,6 +31,11 @@ struct GameManager {
     world: World,
     recursos: recursos::Recursos,
     scene: Scene,
+    dialogos: HashMap<String, Vec<String>>,
+    frases_desmotivadoras: HashMap<String, Vec<String>>,
+    dialogo_counter: usize,
+    idioma: String,
+    actos_terminados: (bool, bool, bool),
     puntaje_global: i32
 }
 
@@ -59,7 +66,7 @@ async fn main() {
 
     let world = World::new();
     let recursos = recursos::Recursos::new().await;
-    let scene = Scene::Act2(false);
+    let scene = Scene::FinalScreen(false);
     let puntaje_global = 0;
 
     let mut game = GameManager {
@@ -67,10 +74,19 @@ async fn main() {
         world,
         recursos,
         scene,
+        dialogos: HashMap::new(),
+        frases_desmotivadoras: HashMap::new(),
+        dialogo_counter: 0,
+        idioma: "eng".to_string(), // eng or esp
+        actos_terminados: (false, false, false),
         puntaje_global
     };
 
+    sistemas::inicializar_dialogos_y_frases(&mut game);
     loop {
+        // Administrador de la musica
+        sistemas::sis_musica(&mut game);
+
         // Actualizar
         match game.scene {
             Scene::Menu(_) =>  {
@@ -83,7 +99,7 @@ async fn main() {
             }
             Scene::Act1(_) => {
                 if game.scene == Scene::Act1(false) {
-                    iniciar_acto1(&mut game.world, &game.recursos);
+                    iniciar_acto1(&mut game);
                     game.scene = Scene::Act1(true);
                 }
 
@@ -110,22 +126,37 @@ async fn main() {
                     screens::gameover_init(&mut game);
                     game.scene = Scene::GameOver(true);
                 }
-                screens::gameover_update(&game.world, &mut game.camara2d, &mut game.scene);
+                screens::gameover_update(&mut game);
+            },
+            Scene::FinalScreen(_) => {
+                if game.scene == Scene::FinalScreen(false) {
+                    screens::final_screen_init(&mut game);
+                    game.scene = Scene::FinalScreen(true);
+                }
+
+                screens::act2_update(&mut game);
             }
-            _=> break
         }
 
         set_camera(&game.camara2d);
 
         // Dibujar
-        // Esceptua solo el acto 2
+        // Esceptua solo el acto 2 y la pantalla final
         match game.scene {
             Scene::Act2(_) => {
-                screens::act2_draw(&game);
+                screens::act2_draw(&mut game);
             },
+            Scene::FinalScreen(_) => {
+                screens::final_screen_draw(&mut game);
+            }
             _=> {
                 sistemas::sis_render(&game, &game.world, &game.recursos, &game.camara2d, Some(&game.puntaje_global));
             }
+        }
+
+        if matches!(game.scene, Scene::Menu(_) | Scene::GameOver(_) | Scene::FinalScreen(_)) {
+            sistemas::sis_render_dialogos(&mut game);
+            sistemas::sis_render_botones(&mut game);
         }
 
         // draw_text(format!("{:?}", game.scene), 0.0, 0.0, 16.0, BLACK); // saber la escena actual
@@ -145,40 +176,41 @@ async fn main() {
 }
 
 
-fn iniciar_acto1(world: &mut World, recursos: &recursos::Recursos) {
-    world.clear(); // Limpiar antes de comenzar
 
-    world.spawn((
+fn iniciar_acto1(game: &mut GameManager) {
+    game.world.clear(); // Limpiar antes de comenzar
+
+    game.world.spawn((
         Position(vec2(0.0, 50.0)),
         Hitbox(vec2(70.0, 130.0)),
         Velocity(Vec2::ZERO),
         OnFloor(false),
         InvertirColor(false),
         Life(100.0),
-        recursos.player_sheet_black.clone(),
-        recursos.player_animatedsprite.clone(),
+        game.recursos.player_sheet_black.clone(),
+        game.recursos.player_animatedsprite.clone(),
         SpriteData::default(),
         JugadorEstado::Idle,
         Jugador
     ));
 
-    world.spawn((
+    game.world.spawn((
         Position(vec2(0.0, 80.0)),
         Hitbox(vec2(70.0, 80.0)),
         OnFloor(false),
-        recursos.shield_sprite.clone(),
+        game.recursos.shield_sprite.clone(),
         SpriteData::default(),
         Volar,
         Escudo
     ));
 
     // Objeto que seguira y hara daño al jugador (Masa oscura)
-    world.spawn((
+    game.world.spawn((
         Position(vec2(-10900.0, 80.0)),
         Hitbox(vec2(10000.0, 400.0)),
         Velocity(vec2(200.0, 0.0)),
-        recursos.masa_oscura_sheet.clone(),
-        recursos.masa_oscura_animatedsprite.clone(),
+        game.recursos.masa_oscura_sheet.clone(),
+        game.recursos.masa_oscura_animatedsprite.clone(),
         SpriteData {offset: vec2(3700.0, -100.0), scale: vec2(8.0, 8.0), ..Default::default()},
         Volar,
         MasaOscura,
@@ -187,7 +219,7 @@ fn iniciar_acto1(world: &mut World, recursos: &recursos::Recursos) {
 }
 
 fn actualizar_acto1(game: &mut GameManager) {
-    sistemas::sis_actualizar(&mut game.world, &game.recursos, &mut game.camara2d, &mut game.scene, &mut game.puntaje_global);
+    sistemas::sis_actualizar(&mut game.world, &game.recursos, &mut game.camara2d, &mut game.scene, &mut game.puntaje_global, &game.idioma, &game.frases_desmotivadoras);
 
     let jugador_pos = game.world.query::<(&Jugador, &Position)>().into_iter().map(|(_, pos)| { *pos }).next().expect("Sin jugador");
 
@@ -205,8 +237,8 @@ fn actualizar_acto1(game: &mut GameManager) {
             DisparoCadencia(gen_range(3.5, 5.0)),
             DisparoTimeDelay(gen_range(3.0, 5.0)),
             Life(100.0),
-            game.recursos.player_sheet_black.clone(),
-            game.recursos.player_animatedsprite.clone(),
+            game.recursos.demon_sheet_black.clone(),
+            game.recursos.demon_animatedsprite.clone(),
             SpriteData::default(),
             Volar,
             Demonio
@@ -215,6 +247,7 @@ fn actualizar_acto1(game: &mut GameManager) {
 
     if game.puntaje_global >= 100 {
         game.scene = Scene::Act2(false);
+        game.actos_terminados.0 = true; // Acto 1 terminado
         game.puntaje_global = 0;
     }
 }

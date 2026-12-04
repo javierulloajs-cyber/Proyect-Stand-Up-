@@ -22,6 +22,7 @@ pub struct SpriteData { // información importante para su posterior renderizado
     pub offset: Vec2,
     pub scale: Vec2,
     pub rotation: f32,
+    pub frame_inicial: u32
 }
 impl Default for SpriteData {
     fn default() -> Self {
@@ -30,13 +31,19 @@ impl Default for SpriteData {
             is_flip_h: false,
             offset: vec2(0.0, -10.0),
             scale: vec2(5.0, 5.0),
-            rotation: 0.0
+            rotation: 0.0,
+            frame_inicial: 0,
         }
     }
 }
 
 // Tags auxiliares
 pub struct FormaSimple(pub Color);
+impl Default for FormaSimple {
+    fn default() -> Self {
+        Self(GREEN)
+    }
+}
 
 // Tags Importantes
 pub struct Jugador;
@@ -46,6 +53,12 @@ pub struct Boton(pub String);
 pub struct Demonio;
 pub struct MasaOscura;
 pub struct EntidadAnimable(pub String); // El parametro será el "ID"
+pub struct TextoDialogo {
+    pub texto: String,
+    pub contador: f32,
+    pub completamente_renderizado: bool
+}
+pub struct TextoEscala(pub u16);
 
 
 // Para maquinas de estado
