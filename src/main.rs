@@ -66,7 +66,7 @@ async fn main() {
 
     let world = World::new();
     let recursos = recursos::Recursos::new().await;
-    let scene = Scene::Menu(false);
+    let scene = Scene::Menu(false); // CAMBIAR MODOS SOLO DEBUG
     let puntaje_global = 0;
 
     let mut game = GameManager {
@@ -77,7 +77,7 @@ async fn main() {
         dialogos: HashMap::new(),
         frases_desmotivadoras: HashMap::new(),
         dialogo_counter: 0,
-        idioma: "eng".to_string(), // eng or esp
+        idioma: "esp".to_string(), // eng or esp
         actos_terminados: (false, false, false),
         puntaje_global
     };
@@ -152,6 +152,7 @@ async fn main() {
             }
             _=> {
                 sistemas::sis_render(&game, &game.world, &game.recursos, &game.camara2d, Some(&game.puntaje_global));
+                sistemas::sis_render_dialogos(&mut game);
             }
         }
 
@@ -217,6 +218,22 @@ fn iniciar_acto1(game: &mut GameManager) {
         MasaOscura,
         DamageToJugador(100.0)
     ));
+
+    let hitbox = vec2(160.0, 90.0);
+    let aligned = game.camara2d.target - (hitbox / 2.0);
+
+    let offset_x;
+
+    let mensaje_matar;
+    if game.idioma == "eng" {
+        mensaje_matar = "Protect yourself from the demons";
+        offset_x = -30.0;
+    } else {
+        mensaje_matar = "Defiendete de los demonios";
+        offset_x = -30.0;
+    }
+
+    sistemas::crear_titulo(game, mensaje_matar, vec2(aligned.x + offset_x, 100.0), WHITE, TextoEscala(25));
 }
 
 fn actualizar_acto1(game: &mut GameManager) {

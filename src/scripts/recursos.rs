@@ -65,7 +65,7 @@ impl Recursos {
         rutas_sonidos.push("assets/sounds/AttackSword.wav"); // 0
         rutas_sonidos.push("assets/sounds/DemonDead.wav"); // 1
         rutas_sonidos.push("assets/sounds/ProyectilDisparado.wav"); // 2
-        rutas_sonidos.push("assets/sounds/Proyectilexplode.wav"); // 3
+        rutas_sonidos.push("assets/sounds/ProyectilExplode.wav"); // 3
 
         let sprites_cargados = Self::cargar_texturas(rutas_sprites).await;
 

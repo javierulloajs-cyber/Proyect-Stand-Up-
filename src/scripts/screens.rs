@@ -400,6 +400,7 @@ pub fn act2_draw(game: &mut GameManager) {
 
 pub fn act3_init(game: &mut GameManager) {
     game.camara2d.target = Vec2::ZERO;
+    game.actos_terminados = (true, true, false);
     game.world.clear();
     game.world.spawn((
         Position(vec2(0.0, 50.0)),
@@ -424,6 +425,24 @@ pub fn act3_init(game: &mut GameManager) {
         Volar,
         Espada
     ));
+
+
+    let hitbox = vec2(160.0, 90.0);
+    let aligned = game.camara2d.target - (hitbox / 2.0);
+
+    let offset_x;
+
+    let mensaje_matar;
+    if game.idioma == "eng" {
+        mensaje_matar = "Slay Your Demons";
+        offset_x = -30.0;
+    } else {
+        mensaje_matar = "Mata tus demonios";
+        offset_x = -30.0;
+    }
+
+    sistemas::crear_titulo(game, mensaje_matar, vec2(aligned.x + offset_x, 100.0), WHITE, TextoEscala(25));
+
 }
 
 

@@ -24,7 +24,7 @@ pub fn sis_actualizar(
         .next()
         .unwrap_or_else(|| panic!("No hay ningun Jugador"));
 
-    let mut mouse_pos: Vec2 = camara2d.screen_to_world(mouse_position().into());
+    let mut mouse_pos: Vec2 = mouse_en_mundo(camara2d);
     mouse_pos.y = -mouse_pos.y;
 
     for (escudo_option, espada_option, position, hitbox, spritedata_option) in
@@ -221,10 +221,11 @@ pub fn sis_actualizar(
 }
 
 pub fn sistema_botones(game: &mut GameManager) {
+    let mut mouse_pos: Vec2 = mouse_en_mundo(&game.camara2d);
+    mouse_pos.y = -mouse_pos.y;
+
     for (boton, posicion, hitbox) in &mut game.world.query::<(&Boton, &Position, &Hitbox)>() {
         // PLAY GAME
-        let mut mouse_pos: Vec2 = game.camara2d.screen_to_world(mouse_position().into());
-        mouse_pos.y = -mouse_pos.y;
 
         if !is_mouse_button_pressed(MouseButton::Left) { continue; }
         if !(mouse_pos.x > posicion.0.x && mouse_pos.x < posicion.0.x + hitbox.0.x && mouse_pos.y > posicion.0.y && mouse_pos.y <  posicion.0.y + hitbox.0.y) { continue; }
@@ -696,7 +697,7 @@ pub fn sis_render(
 pub fn sis_render_dialogos(game: &mut GameManager) {
     for (texto_dialogo, position, color, texto_escala_option) in game.world.query_mut::<(&mut TextoDialogo, &Position, &Color, Option<&TextoEscala>)>() {
         // Suma y limita el contador para evitar sobrepasar el limite
-        texto_dialogo.contador += get_frame_time() * 12.0;
+        texto_dialogo.contador += get_frame_time() * 14.0;
         if texto_dialogo.contador > texto_dialogo.texto.chars().count() as f32 {
             texto_dialogo.contador = texto_dialogo.texto.chars().count() as f32;
             texto_dialogo.completamente_renderizado = true;
@@ -938,4 +939,23 @@ pub fn inicializar_dialogos_y_frases(game: &mut GameManager) {
     .map(|x| x.to_string())
     .collect();
 
+}
+
+
+fn mouse_en_mundo(camara2d: &Camera2D) -> Vec2 {
+    let (mx, my) = mouse_position();
+    let scale = (screen_width() / VIRTUAL_WIDTH as f32).min(screen_height() / VIRTUAL_HEIGHT as f32);
+    let dest_w = VIRTUAL_WIDTH as f32 * scale;
+    let dest_h = VIRTUAL_HEIGHT as f32 * scale;
+    let offset_x = (screen_width() - dest_w) * 0.5;
+    let offset_y = (screen_height() - dest_h) * 0.5;
+
+    let virt_x = ((mx - offset_x) / scale).clamp(0.0, VIRTUAL_WIDTH as f32);
+    let virt_y = ((my - offset_y) / scale).clamp(0.0, VIRTUAL_HEIGHT as f32);
+
+    // Convierte de coordenadas de pantalla virtual (0..1280, 0..720) a mundo centrado en cámara
+    let world_x = (virt_x - VIRTUAL_WIDTH as f32 * 0.5) + camara2d.target.x;
+    let world_y = -((virt_y - VIRTUAL_HEIGHT as f32 * 0.5) + camara2d.target.y);
+
+    vec2(world_x, world_y)
 }
