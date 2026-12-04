@@ -66,7 +66,7 @@ async fn main() {
 
     let world = World::new();
     let recursos = recursos::Recursos::new().await;
-    let scene = Scene::FinalScreen(false);
+    let scene = Scene::Menu(false);
     let puntaje_global = 0;
 
     let mut game = GameManager {
@@ -91,6 +91,7 @@ async fn main() {
         match game.scene {
             Scene::Menu(_) =>  {
                 if game.scene == Scene::Menu(false) {
+                    play_sound(&game.recursos.music_tema_principal, PlaySoundParams { looped: true, volume: 1.0 });
                     screens::menu_init(&mut game);
                     game.scene = Scene::Menu(true);
                 }
