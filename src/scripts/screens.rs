@@ -124,6 +124,7 @@ pub fn gameover_update(game: &mut GameManager) {
 }
 
 pub fn act2_init(game: &mut GameManager) {
+    game.world.clear();
     // Preparacion de dialogos
     *game
         .dialogos

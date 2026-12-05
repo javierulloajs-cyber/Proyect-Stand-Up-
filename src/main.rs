@@ -77,7 +77,7 @@ async fn main() {
         dialogos: HashMap::new(),
         frases_desmotivadoras: HashMap::new(),
         dialogo_counter: 0,
-        idioma: "esp".to_string(), // eng or esp
+        idioma: "eng".to_string(), // eng or esp
         actos_terminados: (false, false, false),
         puntaje_global
     };
